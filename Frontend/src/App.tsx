@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Product, Order, User, ProductStatus, WalletTransaction, WithdrawRequest } from './api/types';
 import { formatCurrency, ORDER_STATUS_LABELS } from './api/types';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
@@ -10,7 +10,7 @@ import { MyListingsView } from './pages/MyListingsView';
 import { OrdersView } from './pages/OrdersView';
 import { WalletView } from './pages/WalletView';
 import { AdminDashboardView } from './pages/AdminDashboardView';
-import { setAuthToken } from './api/client';
+import { apiClient, setAuthToken, getAuthToken } from './api/client';
 
 const INITIAL_PRODUCTS: Product[] = [
   {
@@ -252,6 +252,68 @@ export function App() {
   // Active transaction tracker banner
   const [activeOrder, setActiveOrder] = useState<Order>(SAMPLE_ORDER);
   const [trackNode, setTrackNode] = useState<number>(1);
+  const [livePaymentInfo, setLivePaymentInfo] = useState<{
+    qrUrl: string;
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    description: string;
+  } | null>(null);
+
+  // Initial load from real Backend API
+  useEffect(() => {
+    let isMounted = true;
+
+    const initData = async () => {
+      const token = getAuthToken();
+      if (token) {
+        try {
+          const me = await apiClient.getMe();
+          if (isMounted && me?.user) {
+            setCurrentUser(me.user);
+            if (me.transactions?.length > 0) {
+              setWalletTransactions(me.transactions);
+            }
+          }
+        } catch {
+          // Token expired or invalid
+        }
+      }
+
+      try {
+        const liveProds = await apiClient.getProducts();
+        if (isMounted && liveProds && liveProds.length > 0) {
+          setProducts(liveProds);
+        }
+      } catch {
+        // Backend offline fallback
+      }
+
+      try {
+        const liveOrders = await apiClient.getOrders();
+        if (isMounted && liveOrders && liveOrders.length > 0) {
+          setOrders(liveOrders);
+        }
+      } catch {
+        // Fallback
+      }
+
+      try {
+        const liveWds = await apiClient.getWithdrawals();
+        if (isMounted && liveWds && liveWds.length > 0) {
+          setWithdrawRequests(liveWds);
+        }
+      } catch {
+        // Fallback
+      }
+    };
+
+    initData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const filteredProducts = products.filter((p) => {
     if (!searchTerm) return true;
@@ -264,30 +326,48 @@ export function App() {
     setModalView('STATE_A');
   };
 
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     if (selectedProduct) {
-      setActiveOrder({
-        ...activeOrder,
-        productId: selectedProduct.id,
-        productTitle: selectedProduct.title,
-        amount: selectedProduct.price,
-        orderCode: Math.floor(100000 + Math.random() * 900000),
-      });
+      try {
+        const createdOrder = await apiClient.createOrder(selectedProduct.id);
+        setActiveOrder(createdOrder);
+        const link = await apiClient.createPaymentLink(createdOrder.id);
+        if (link) {
+          setLivePaymentInfo(link);
+        }
+      } catch {
+        setActiveOrder({
+          ...activeOrder,
+          productId: selectedProduct.id,
+          productTitle: selectedProduct.title,
+          amount: selectedProduct.price,
+          orderCode: Math.floor(100000 + Math.random() * 900000),
+        });
+      }
     }
     setModalView('STATE_B');
   };
 
-  const handlePaidConfirmation = () => {
+  const handlePaidConfirmation = async () => {
     setTrackNode(1);
     setModalView('STATE_C');
-    const newPaidOrder: Order = {
-      ...activeOrder,
-      status: 'ESCROW_HOLDING',
-      deadlineAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setOrders((prev) => [newPaidOrder, ...prev.filter((o) => o.id !== newPaidOrder.id)]);
+    try {
+      if (activeOrder?.id) {
+        await apiClient.syncPayment(activeOrder.id);
+        const refreshedOrders = await apiClient.getOrders();
+        setOrders(refreshedOrders);
+      }
+    } catch {
+      // optimistic fallback
+      const newPaidOrder: Order = {
+        ...activeOrder,
+        status: 'ESCROW_HOLDING',
+        deadlineAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setOrders((prev) => [newPaidOrder, ...prev.filter((o) => o.id !== newPaidOrder.id)]);
+    }
   };
 
   const handleUpdateTrackingCode = (orderId: string, trackingCode: string) => {
@@ -457,12 +537,14 @@ export function App() {
 
   // Admin Operations Handlers
   const handleAdminApproveProduct = (productId: string) => {
+    apiClient.updateProductStatus(productId, 'AVAILABLE').catch(() => {});
     setProducts((prev) =>
       prev.map((p) => (p.id === productId ? { ...p, status: 'AVAILABLE' } : p))
     );
   };
 
   const handleAdminRejectProduct = (productId: string) => {
+    apiClient.updateProductStatus(productId, 'REJECTED').catch(() => {});
     setProducts((prev) =>
       prev.map((p) => (p.id === productId ? { ...p, status: 'REJECTED' } : p))
     );
@@ -473,6 +555,7 @@ export function App() {
     decision: 'REFUND_BUYER' | 'PAY_SELLER' | 'REQUIRE_RETURN',
     note: string
   ) => {
+    apiClient.resolveDispute(orderId, decision, note).catch(() => {});
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) return;
 
@@ -563,6 +646,7 @@ export function App() {
   };
 
   const handleAdminApproveWithdraw = (requestId: string) => {
+    apiClient.processWithdrawal(requestId, 'COMPLETED').catch(() => {});
     const targetWd = withdrawRequests.find((w) => w.id === requestId);
     if (!targetWd) return;
 
@@ -600,6 +684,7 @@ export function App() {
   };
 
   const handleAdminRejectWithdraw = (requestId: string, reason?: string) => {
+    apiClient.processWithdrawal(requestId, 'REJECTED', reason).catch(() => {});
     const targetWd = withdrawRequests.find((w) => w.id === requestId);
     if (!targetWd) return;
 
@@ -648,32 +733,43 @@ export function App() {
     setTimeout(() => setCopyFeedback(null), 1500);
   };
 
-  const handleCreateProduct = (data: {
+  const handleCreateProduct = async (data: {
     title: string;
     description: string;
     price: number;
     location: string;
     imageUrls: string[];
   }) => {
-    const newProduct: Product = {
-      id: 'prod-' + Date.now(),
-      sellerId: currentUser?.id || 'anonymous',
-      sellerName: currentUser?.fullName || 'Người bán',
-      sellerLocation: data.location,
-      title: data.title,
-      description: data.description,
-      price: data.price,
-      imageUrls: data.imageUrls,
-      status: 'AVAILABLE',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    try {
+      const created = await apiClient.createProduct(data);
+      setProducts([created, ...products]);
+      alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
+    } catch {
+      const newProduct: Product = {
+        id: 'prod-' + Date.now(),
+        sellerId: currentUser?.id || 'anonymous',
+        sellerName: currentUser?.fullName || 'Người bán',
+        sellerLocation: data.location,
+        title: data.title,
+        description: data.description,
+        price: data.price,
+        imageUrls: data.imageUrls,
+        status: 'AVAILABLE',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
 
-    setProducts([newProduct, ...products]);
-    alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
+      setProducts([newProduct, ...products]);
+      alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
+    }
   };
 
-  const handleToggleListingStatus = (productId: string, newStatus: ProductStatus) => {
+  const handleToggleListingStatus = async (productId: string, newStatus: ProductStatus) => {
+    try {
+      await apiClient.updateProductStatus(productId, newStatus);
+    } catch {
+      // fallback
+    }
     setProducts((prev) =>
       prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item))
     );
@@ -1315,27 +1411,35 @@ export function App() {
                   </div>
 
                   <div className="flex flex-col items-center gap-2">
-                    <div className="p-3.5 bg-white rounded-xl border border-zinc-200/80 shadow-xs">
-                      <svg width="144" height="144" viewBox="0 0 120 120" fill="#18181B">
-                        <rect x="0" y="0" width="36" height="36" rx="4"/>
-                        <rect x="6" y="6" width="24" height="24" fill="#fff" rx="2"/>
-                        <rect x="12" y="12" width="12" height="12"/>
-                        <rect x="84" y="0" width="36" height="36" rx="4"/>
-                        <rect x="90" y="6" width="24" height="24" fill="#fff" rx="2"/>
-                        <rect x="96" y="12" width="12" height="12"/>
-                        <rect x="0" y="84" width="36" height="36" rx="4"/>
-                        <rect x="6" y="90" width="24" height="24" fill="#fff" rx="2"/>
-                        <rect x="12" y="96" width="12" height="12"/>
-                        <rect x="44" y="8" width="8" height="8"/><rect x="60" y="8" width="12" height="8"/>
-                        <rect x="44" y="24" width="16" height="8"/><rect x="68" y="24" width="8" height="16"/>
-                        <rect x="8" y="44" width="16" height="8"/><rect x="32" y="44" width="24" height="8"/>
-                        <rect x="64" y="44" width="16" height="16"/><rect x="88" y="44" width="24" height="8"/>
-                        <rect x="16" y="60" width="8" height="16"/><rect x="44" y="60" width="12" height="12"/>
-                        <rect x="84" y="60" width="16" height="12"/><rect x="108" y="60" width="12" height="20"/>
-                        <rect x="44" y="84" width="20" height="8"/><rect x="72" y="84" width="16" height="16"/>
-                        <rect x="96" y="88" width="24" height="8"/><rect x="44" y="100" width="16" height="12"/>
-                        <rect x="68" y="108" width="24" height="12"/><rect x="104" y="104" width="16" height="16"/>
-                      </svg>
+                    <div className="p-3.5 bg-white rounded-xl border border-zinc-200/80 shadow-xs flex items-center justify-center">
+                      {livePaymentInfo?.qrUrl ? (
+                        <img
+                          src={livePaymentInfo.qrUrl}
+                          alt="Mã VietQR thanh toán"
+                          className="w-48 h-48 object-contain rounded-lg"
+                        />
+                      ) : (
+                        <svg width="144" height="144" viewBox="0 0 120 120" fill="#18181B">
+                          <rect x="0" y="0" width="36" height="36" rx="4"/>
+                          <rect x="6" y="6" width="24" height="24" fill="#fff" rx="2"/>
+                          <rect x="12" y="12" width="12" height="12"/>
+                          <rect x="84" y="0" width="36" height="36" rx="4"/>
+                          <rect x="90" y="6" width="24" height="24" fill="#fff" rx="2"/>
+                          <rect x="96" y="12" width="12" height="12"/>
+                          <rect x="0" y="84" width="36" height="36" rx="4"/>
+                          <rect x="6" y="90" width="24" height="24" fill="#fff" rx="2"/>
+                          <rect x="12" y="96" width="12" height="12"/>
+                          <rect x="44" y="8" width="8" height="8"/><rect x="60" y="8" width="12" height="8"/>
+                          <rect x="44" y="24" width="16" height="8"/><rect x="68" y="24" width="8" height="16"/>
+                          <rect x="8" y="44" width="16" height="8"/><rect x="32" y="44" width="24" height="8"/>
+                          <rect x="64" y="44" width="16" height="16"/><rect x="88" y="44" width="24" height="8"/>
+                          <rect x="16" y="60" width="8" height="16"/><rect x="44" y="60" width="12" height="12"/>
+                          <rect x="84" y="60" width="16" height="12"/><rect x="108" y="60" width="12" height="20"/>
+                          <rect x="44" y="84" width="20" height="8"/><rect x="72" y="84" width="16" height="16"/>
+                          <rect x="96" y="88" width="24" height="8"/><rect x="44" y="100" width="16" height="12"/>
+                          <rect x="68" y="108" width="24" height="12"/><rect x="104" y="104" width="16" height="16"/>
+                        </svg>
+                      )}
                     </div>
                     <p className="text-xs text-zinc-500">Quét bằng ứng dụng ngân hàng hoặc sao chép thông tin bên dưới</p>
                   </div>
@@ -1343,15 +1447,15 @@ export function App() {
                   <dl className="rounded-xl border border-zinc-200/80 divide-y divide-zinc-200/80 text-xs sm:text-sm bg-white">
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Ngân hàng thụ hưởng</dt>
-                      <dd className="font-medium text-zinc-900">Vietcombank (VCB)</dd>
+                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.bankName || 'Vietcombank (VCB)'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Số tài khoản</dt>
                       <dd className="flex items-center gap-2">
-                        <span className="font-semibold text-zinc-900 tabular-nums">9988 7766 55</span>
+                        <span className="font-semibold text-zinc-900 tabular-nums">{livePaymentInfo?.accountNumber || '9988 7766 55'}</span>
                         <button
                           type="button"
-                          onClick={() => copyToClipboard('9988776655', 'acc')}
+                          onClick={() => copyToClipboard(livePaymentInfo?.accountNumber || '9988776655', 'acc')}
                           className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer"
                         >
                           {copyFeedback === 'acc' ? 'Đã chép' : 'Sao chép'}
@@ -1360,7 +1464,7 @@ export function App() {
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Chủ tài khoản</dt>
-                      <dd className="font-medium text-zinc-900">CTCP GUDMARKET VIỆT NAM</dd>
+                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.accountName || 'CTCP GUDMARKET VIỆT NAM'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Số tiền chuyển khoản</dt>

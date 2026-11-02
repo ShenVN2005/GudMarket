@@ -101,6 +101,21 @@ export const apiClient = {
     });
   },
 
+  createPaymentLink(orderId: string) {
+    return request<{
+      orderId: string;
+      orderCode: number;
+      amount: number;
+      bankName: string;
+      accountNumber: string;
+      accountName: string;
+      description: string;
+      qrUrl: string;
+    }>(`/payments/orders/${orderId}/create-payment-link`, {
+      method: 'POST',
+    });
+  },
+
   payWithWallet(orderId: string) {
     return request<Order>(`/orders/${orderId}/pay-with-wallet`, {
       method: 'POST',
@@ -149,7 +164,7 @@ export const apiClient = {
 
   resolveDispute(
     orderId: string,
-    decision: 'RELEASE_SELLER' | 'REFUND_BUYER' | 'REQUIRE_RETURN',
+    decision: 'RELEASE_SELLER' | 'PAY_SELLER' | 'REFUND_BUYER' | 'REQUIRE_RETURN',
     note: string
   ) {
     return request<Order>(`/orders/${orderId}/resolve-dispute`, {
@@ -180,5 +195,21 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ status, note }),
     });
+  },
+
+  getReconciliation() {
+    return request<{
+      totalPayin: number;
+      totalWithdrawn: number;
+      totalEscrowHolding: number;
+      totalUserBalance: number;
+      totalUserLocked: number;
+      totalPlatformFee: number;
+      netSystemFunds: number;
+      allocatedFunds: number;
+      discrepancy: number;
+      isBalanced: boolean;
+      status: string;
+    }>('/admin/reconciliation');
   },
 };

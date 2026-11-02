@@ -249,7 +249,7 @@ public static class OrderEndpoints
         });
 
         // 4. Seller Submits Shipping Tracking Code
-        group.MapPost("/{id:guid}/shipping-code", async (Guid id, ShippingCodeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        var handleShippingCode = async (Guid id, ShippingCodeRequest req, ClaimsPrincipal user, IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
@@ -274,7 +274,9 @@ public static class OrderEndpoints
                 return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái chờ gửi hàng hoặc bạn không phải người bán" });
 
             return Results.Ok(new { message = "Đã cập nhật mã vận đơn! Đơn hàng đang trên đường giao." });
-        });
+        };
+        group.MapPost("/{id:guid}/shipping-code", handleShippingCode);
+        group.MapPost("/{id:guid}/ship", handleShippingCode);
 
         // 5. Shipper / System marks item as Delivered (Starts 48h Inspection Timer)
         group.MapPost("/{id:guid}/confirm-delivered", async (Guid id, IDbConnection db) =>
@@ -297,7 +299,7 @@ public static class OrderEndpoints
         });
 
         // 6. Buyer Confirms Item Received & Releases Escrow to Seller (Atomic CTE)
-        group.MapPost("/{id:guid}/confirm-received", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        var handleConfirmReceived = async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
@@ -351,7 +353,9 @@ public static class OrderEndpoints
                 return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái 48h kiểm tra hoặc bạn không phải người mua" });
 
             return Results.Ok(new { message = "Giao dịch hoàn tất! Tiền đã được chuyển vào số dư ví của người bán." });
-        });
+        };
+        group.MapPost("/{id:guid}/confirm-received", handleConfirmReceived);
+        group.MapPost("/{id:guid}/confirm", handleConfirmReceived);
     }
 }
 

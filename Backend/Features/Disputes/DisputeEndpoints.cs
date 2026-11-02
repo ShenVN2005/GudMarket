@@ -215,8 +215,10 @@ public static class DisputeEndpoints
             var adminId = Guid.TryParse(adminIdStr, out var aId) ? aId : (Guid?)null;
 
             var decision = req.Decision?.ToUpperInvariant();
+            if (decision == "PAY_SELLER") decision = "RELEASE_SELLER";
+
             if (decision != "RELEASE_SELLER" && decision != "REFUND_BUYER" && decision != "REQUIRE_RETURN")
-                return Results.BadRequest(new { message = "Quyết định không hợp lệ (RELEASE_SELLER, REFUND_BUYER, REQUIRE_RETURN)" });
+                return Results.BadRequest(new { message = "Quyết định không hợp lệ (RELEASE_SELLER/PAY_SELLER, REFUND_BUYER, REQUIRE_RETURN)" });
 
             if (decision == "RELEASE_SELLER")
             {

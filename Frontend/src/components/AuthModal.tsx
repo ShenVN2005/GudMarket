@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { User } from '../api/types';
-import { setAuthToken } from '../api/client';
+import { apiClient, setAuthToken } from '../api/client';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -37,24 +37,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
     setLoading(true);
 
-    // Frontend authentic user session handler
-    setTimeout(() => {
-      const dummyUser: User = {
-        id: 'usr_' + Date.now(),
-        email,
-        fullName: mode === 'REGISTER' ? fullName : (email.split('@')[0] || 'Người dùng'),
-        role: email.includes('admin') ? 'ADMIN' : 'USER',
-        balance: 2500000,
-        lockedBalance: 0,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      setAuthToken('token_' + Date.now());
-      setLoading(false);
-      onSuccess(dummyUser);
-      onClose();
-    }, 400);
+    const runAuth = async () => {
+      try {
+        let res;
+        if (mode === 'LOGIN') {
+          res = await apiClient.login(email, password);
+        } else {
+          res = await apiClient.register(fullName, email, password);
+        }
+        setAuthToken(res.token);
+        onSuccess(res.user);
+        onClose();
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Xác thực thất bại');
+      } finally {
+        setLoading(false);
+      }
+    };
+    runAuth();
   };
 
   return (

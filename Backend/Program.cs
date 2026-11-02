@@ -5,6 +5,7 @@ using Backend.Features.Disputes;
 using Backend.Features.Orders;
 using Backend.Features.Payments;
 using Backend.Features.Products;
+using Backend.Features.Withdrawals;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -159,6 +160,7 @@ app.MapProductEndpoints();
 app.MapOrderEndpoints();
 app.MapPayOsEndpoints();
 app.MapDisputeEndpoints();
+app.MapWithdrawalEndpoints();
 
 app.MapControllers();
 
