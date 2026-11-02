@@ -1,6 +1,8 @@
 using System.Data;
 using System.Text;
 using Backend.Features.Auth;
+using Backend.Features.Orders;
+using Backend.Features.Payments;
 using Backend.Features.Products;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -39,6 +41,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddHostedService<EscrowCronWorker>();
 
 // 3. CORS Policy for Frontend (Vite: http://localhost:5173)
 builder.Services.AddCors(options =>
@@ -130,6 +133,8 @@ app.MapGet("/api/health/db", async (IDbConnection db) =>
 // 7. Feature Endpoints Mapping
 app.MapAuthEndpoints();
 app.MapProductEndpoints();
+app.MapOrderEndpoints();
+app.MapPayOsEndpoints();
 
 app.MapControllers();
 
