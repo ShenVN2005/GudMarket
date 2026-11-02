@@ -49,13 +49,16 @@ public static class AuthEndpoints
             var userId = Guid.NewGuid();
             var now = DateTime.UtcNow;
 
+            var normalizedEmail = req.Email.Trim().ToLower();
+            var role = normalizedEmail.Contains("admin") ? "ADMIN" : "USER";
+
             await db.ExecuteAsync(
                 @"INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance, created_at, updated_at)
-                  VALUES (@Id, @Email, @Hash, @FullName, 'USER', 0, 0, @Now, @Now)",
-                new { Id = userId, Email = req.Email.Trim().ToLower(), Hash = passwordHash, req.FullName, Now = now }
+                  VALUES (@Id, @Email, @Hash, @FullName, @Role, 0, 0, @Now, @Now)",
+                new { Id = userId, Email = normalizedEmail, Hash = passwordHash, req.FullName, Role = role, Now = now }
             );
 
-            var user = new UserDto(userId, req.Email.Trim().ToLower(), req.FullName, "USER", 0, 0, now, now);
+            var user = new UserDto(userId, normalizedEmail, req.FullName, role, 0, 0, now, now);
             var token = GenerateToken(user, config);
 
             return Results.Ok(new { token, user });

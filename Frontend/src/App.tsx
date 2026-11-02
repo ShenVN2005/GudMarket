@@ -14,8 +14,8 @@ import { apiClient, setAuthToken, getAuthToken } from './api/client';
 
 const INITIAL_PRODUCTS: Product[] = [
   {
-    id: 'prod-macbook-m1',
-    sellerId: 'seller-tran-minh',
+    id: 'd0000000-0000-0000-0000-000000000001',
+    sellerId: 'c0000000-0000-0000-0000-000000000003',
     sellerName: 'Trần Minh',
     sellerLocation: 'Cầu Giấy, Hà Nội',
     title: 'MacBook Air M1 2020 (8GB/256GB) Chính Hãng',
@@ -27,22 +27,22 @@ const INITIAL_PRODUCTS: Product[] = [
     updatedAt: new Date().toISOString(),
   },
   {
-    id: 'prod-sofa-felt',
-    sellerId: 'seller-2',
-    sellerName: 'Lê Hoàng',
+    id: 'd0000000-0000-0000-0000-000000000002',
+    sellerId: 'c0000000-0000-0000-0000-000000000003',
+    sellerName: 'Trần Minh',
     sellerLocation: 'TP.HCM',
     title: 'Sofa Văng Nỉ Xanh Rêu 1m8 Khung Gỗ Sồi',
     description: 'Dùng 8 tháng • Còn mới • Khung gỗ sồi chắc chắn.',
     price: 2450000,
     imageUrls: ['https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=600&q=80'],
-    status: 'RESERVED',
+    status: 'AVAILABLE',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
   {
-    id: 'prod-sony-a6400',
-    sellerId: 'seller-3',
-    sellerName: 'Đức Anh',
+    id: 'd0000000-0000-0000-0000-000000000003',
+    sellerId: 'b0000000-0000-0000-0000-000000000002',
+    sellerName: 'Nguyễn Văn An',
     sellerLocation: 'Đà Nẵng',
     title: 'Máy ảnh Sony A6400 + Lens Kit 16-50mm',
     description: '6.000 shot • Hoạt động hoàn hảo • Đà Nẵng.',
@@ -1412,50 +1412,27 @@ export function App() {
 
                   <div className="flex flex-col items-center gap-2">
                     <div className="p-3.5 bg-white rounded-xl border border-zinc-200/80 shadow-xs flex items-center justify-center">
-                      {livePaymentInfo?.qrUrl ? (
-                        <img
-                          src={livePaymentInfo.qrUrl}
-                          alt="Mã VietQR thanh toán"
-                          className="w-48 h-48 object-contain rounded-lg"
-                        />
-                      ) : (
-                        <svg width="144" height="144" viewBox="0 0 120 120" fill="#18181B">
-                          <rect x="0" y="0" width="36" height="36" rx="4"/>
-                          <rect x="6" y="6" width="24" height="24" fill="#fff" rx="2"/>
-                          <rect x="12" y="12" width="12" height="12"/>
-                          <rect x="84" y="0" width="36" height="36" rx="4"/>
-                          <rect x="90" y="6" width="24" height="24" fill="#fff" rx="2"/>
-                          <rect x="96" y="12" width="12" height="12"/>
-                          <rect x="0" y="84" width="36" height="36" rx="4"/>
-                          <rect x="6" y="90" width="24" height="24" fill="#fff" rx="2"/>
-                          <rect x="12" y="96" width="12" height="12"/>
-                          <rect x="44" y="8" width="8" height="8"/><rect x="60" y="8" width="12" height="8"/>
-                          <rect x="44" y="24" width="16" height="8"/><rect x="68" y="24" width="8" height="16"/>
-                          <rect x="8" y="44" width="16" height="8"/><rect x="32" y="44" width="24" height="8"/>
-                          <rect x="64" y="44" width="16" height="16"/><rect x="88" y="44" width="24" height="8"/>
-                          <rect x="16" y="60" width="8" height="16"/><rect x="44" y="60" width="12" height="12"/>
-                          <rect x="84" y="60" width="16" height="12"/><rect x="108" y="60" width="12" height="20"/>
-                          <rect x="44" y="84" width="20" height="8"/><rect x="72" y="84" width="16" height="16"/>
-                          <rect x="96" y="88" width="24" height="8"/><rect x="44" y="100" width="16" height="12"/>
-                          <rect x="68" y="108" width="24" height="12"/><rect x="104" y="104" width="16" height="16"/>
-                        </svg>
-                      )}
+                      <img
+                        src={livePaymentInfo?.qrUrl || `https://img.vietqr.io/image/970422-REDACTED_BANK_ACCOUNT-compact2.png?amount=${activeOrder.amount}&addInfo=GM${activeOrder.orderCode}&accountName=REDACTED_ACCOUNT_NAME`}
+                        alt="Mã VietQR thanh toán"
+                        className="w-52 h-52 object-contain rounded-lg"
+                      />
                     </div>
-                    <p className="text-xs text-zinc-500">Quét bằng ứng dụng ngân hàng hoặc sao chép thông tin bên dưới</p>
+                    <p className="text-xs text-zinc-500">Quét bằng ứng dụng ngân hàng bất kỳ (tự động điền STK & số tiền)</p>
                   </div>
 
                   <dl className="rounded-xl border border-zinc-200/80 divide-y divide-zinc-200/80 text-xs sm:text-sm bg-white">
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Ngân hàng thụ hưởng</dt>
-                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.bankName || 'Vietcombank (VCB)'}</dd>
+                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.bankName || 'MBBank (Ngân hàng Quân Đội)'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Số tài khoản</dt>
                       <dd className="flex items-center gap-2">
-                        <span className="font-semibold text-zinc-900 tabular-nums">{livePaymentInfo?.accountNumber || '9988 7766 55'}</span>
+                        <span className="font-semibold text-zinc-900 tabular-nums">{livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT'}</span>
                         <button
                           type="button"
-                          onClick={() => copyToClipboard(livePaymentInfo?.accountNumber || '9988776655', 'acc')}
+                          onClick={() => copyToClipboard(livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT', 'acc')}
                           className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer"
                         >
                           {copyFeedback === 'acc' ? 'Đã chép' : 'Sao chép'}
@@ -1464,7 +1441,7 @@ export function App() {
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Chủ tài khoản</dt>
-                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.accountName || 'CTCP GUDMARKET VIỆT NAM'}</dd>
+                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.accountName || 'REDACTED_ACCOUNT_NAME'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-2.5">
                       <dt className="text-zinc-500">Số tiền chuyển khoản</dt>

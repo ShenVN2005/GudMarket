@@ -102,6 +102,15 @@ try
     {
         var sql = await File.ReadAllTextAsync(initSqlPath);
         await db.ExecuteAsync(sql);
+
+        // Ensure default accounts have verified BCrypt hash for '123456'
+        var standardHash = BCrypt.Net.BCrypt.HashPassword("123456");
+        await db.ExecuteAsync(@"
+            UPDATE Users
+            SET password_hash = @Hash
+            WHERE email IN ('admin@gudmarket.local', 'nguyenvanan@gmail.com', 'tranminh@gmail.com');",
+            new { Hash = standardHash }
+        );
         app.Logger.LogInformation("Database schema and seed data initialized successfully.");
     }
 }

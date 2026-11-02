@@ -5,7 +5,7 @@ using Dapper;
 
 namespace Backend.Features.Orders;
 
-public record CreateOrderRequest(Guid ProductId);
+public record CreateOrderRequest(string? ProductId);
 public record ShippingCodeRequest(string TrackingCode);
 
 public record OrderDto(
@@ -50,6 +50,20 @@ public static class OrderEndpoints
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
                 return Results.Unauthorized();
 
+            if (string.IsNullOrWhiteSpace(req?.ProductId))
+                return Results.BadRequest(new { message = "Vui lòng cung cấp mã sản phẩm (productId)" });
+
+            Guid prodGuid;
+            var rawId = req.ProductId.Trim();
+            if (rawId == "prod-macbook-m1")
+                prodGuid = Guid.Parse("d0000000-0000-0000-0000-000000000001");
+            else if (rawId == "prod-sofa-felt")
+                prodGuid = Guid.Parse("d0000000-0000-0000-0000-000000000002");
+            else if (rawId == "prod-sony-a6400")
+                prodGuid = Guid.Parse("d0000000-0000-0000-0000-000000000003");
+            else if (!Guid.TryParse(rawId, out prodGuid))
+                return Results.BadRequest(new { message = "Mã sản phẩm không đúng định dạng UUID. Ví dụ hợp lệ: d0000000-0000-0000-0000-000000000001" });
+
             // Atomic CTE: Lock & reserve product (prevents race conditions)
             var sql = @"
                 WITH reserved_prod AS (
@@ -78,7 +92,7 @@ public static class OrderEndpoints
 
             var created = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new
             {
-                req.ProductId,
+                ProductId = prodGuid,
                 BuyerId = buyerId
             });
 

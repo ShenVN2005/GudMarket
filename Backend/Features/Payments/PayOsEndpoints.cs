@@ -31,7 +31,7 @@ public static class PayOsEndpoints
         var group = app.MapGroup("/api/payments").WithTags("Payments");
 
         // 1. Create VietQR Payment Information
-        group.MapPost("/orders/{id:guid}/create-payment-link", async (Guid id, IDbConnection db) =>
+        group.MapPost("/orders/{id:guid}/create-payment-link", async (Guid id, IDbConnection db, IConfiguration config) =>
         {
             var order = await db.QuerySingleOrDefaultAsync<dynamic>(
                 @"SELECT id, order_code, amount, status FROM Orders WHERE id = @Id",
@@ -44,18 +44,84 @@ public static class PayOsEndpoints
             long orderCode = (long)order.order_code;
             long amount = (long)order.amount;
             var addInfo = $"GM{orderCode}";
-            var qrUrl = $"https://img.vietqr.io/image/vietcombank-1029384756-compact2.png?amount={amount}&addInfo={addInfo}";
+
+            var clientId = config["PayOS:ClientId"];
+            var apiKey = config["PayOS:ApiKey"];
+            var checksumKey = config["PayOS:ChecksumKey"];
+
+            string bankName = "MBBank (Ngân hàng Quân Đội)";
+            string accountNumber = "REDACTED_BANK_ACCOUNT";
+            string accountName = "REDACTED_ACCOUNT_NAME";
+            string? checkoutUrl = null;
+            string qrUrl = $"https://img.vietqr.io/image/970422-{accountNumber}-compact2.png?amount={amount}&addInfo={addInfo}&accountName={Uri.EscapeDataString(accountName)}";
+
+            if (!string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(apiKey) && !string.IsNullOrWhiteSpace(checksumKey))
+            {
+                try
+                {
+                    using var http = new HttpClient();
+                    http.DefaultRequestHeaders.Add("x-client-id", clientId);
+                    http.DefaultRequestHeaders.Add("x-api-key", apiKey);
+                    http.DefaultRequestHeaders.Add("User-Agent", "GudMarket-App/1.0");
+
+                    var cancelUrl = "http://localhost:5173";
+                    var returnUrl = "http://localhost:5173";
+                    var dataStr = $"amount={amount}&cancelUrl={cancelUrl}&description={addInfo}&orderCode={orderCode}&returnUrl={returnUrl}";
+
+                    using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(checksumKey));
+                    var hashBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(dataStr));
+                    var signature = Convert.ToHexString(hashBytes).ToLowerInvariant();
+
+                    var payosReq = new
+                    {
+                        orderCode,
+                        amount,
+                        description = addInfo,
+                        cancelUrl,
+                        returnUrl,
+                        signature
+                    };
+
+                    var response = await http.PostAsJsonAsync("https://api-merchant.payos.vn/v2/payment-requests", payosReq);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+                        if (json.TryGetProperty("data", out var d))
+                        {
+                            if (d.TryGetProperty("accountNumber", out var accNo))
+                                accountNumber = accNo.GetString() ?? accountNumber;
+                            if (d.TryGetProperty("accountName", out var accNm))
+                                accountName = accNm.GetString() ?? accountName;
+                            if (d.TryGetProperty("checkoutUrl", out var chkUrl))
+                                checkoutUrl = chkUrl.GetString();
+                            if (d.TryGetProperty("qrCode", out var qrCodeStr))
+                            {
+                                var code = qrCodeStr.GetString();
+                                if (!string.IsNullOrEmpty(code))
+                                {
+                                    qrUrl = $"https://api.qrserver.com/v1/create-qr-code/?size=300x300&data={Uri.EscapeDataString(code)}";
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Fallback to VietQR direct template
+                }
+            }
 
             return Results.Ok(new
             {
                 orderId = (Guid)order.id,
                 orderCode,
                 amount,
-                bankName = "Vietcombank",
-                accountNumber = "1029384756",
-                accountName = "GUDMARKET VIETNAM",
+                bankName,
+                accountNumber,
+                accountName,
                 description = addInfo,
-                qrUrl
+                qrUrl,
+                checkoutUrl
             });
         });
 
