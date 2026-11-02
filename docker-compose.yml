@@ -11,6 +11,19 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./Backend/Database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: gudmarket_pgadmin
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@gudmarket.local
+      PGADMIN_DEFAULT_PASSWORD: REDACTED_PGADMIN_PASSWORD
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
 
 volumes:
   pgdata:
