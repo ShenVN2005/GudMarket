@@ -1,0 +1,369 @@
+using System.Data;
+using System.Security.Claims;
+using System.Text.Json;
+using Dapper;
+
+namespace Backend.Features.Disputes;
+
+public record DisputeRequest(string Reason, List<string> EvidenceUrls);
+public record ReturnShippingRequest(string ReturnTrackingCode);
+public record ResolveDisputeRequest(string Decision, string? Note);
+
+public static class DisputeEndpoints
+{
+    public static void MapDisputeEndpoints(this IEndpointRouteBuilder app)
+    {
+        // 1. Evidence File Upload Endpoint
+        app.MapPost("/api/uploads/evidence", async (IFormFile file, IWebHostEnvironment env) =>
+        {
+            if (file == null || file.Length == 0)
+                return Results.BadRequest(new { message = "Vui lòng chọn file tải lên" });
+
+            if (file.Length > 50 * 1024 * 1024)
+                return Results.BadRequest(new { message = "Kích thước file tối đa 50MB" });
+
+            var allowedExts = new[] { ".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov" };
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!allowedExts.Contains(ext))
+                return Results.BadRequest(new { message = "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov)" });
+
+            var uploadsDir = Path.Combine(env.ContentRootPath, "wwwroot", "uploads", "evidence");
+            if (!Directory.Exists(uploadsDir))
+                Directory.CreateDirectory(uploadsDir);
+
+            var fileName = $"{Guid.NewGuid():N}{ext}";
+            var filePath = Path.Combine(uploadsDir, fileName);
+
+            await using var stream = new FileStream(filePath, FileMode.Create);
+            await file.CopyToAsync(stream);
+
+            var relativeUrl = $"/uploads/evidence/{fileName}";
+            return Results.Ok(new { url = relativeUrl });
+        })
+        .DisableAntiforgery()
+        .WithTags("Evidence");
+
+        var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
+
+        // 2. Buyer Files Dispute during 48h Inspection Window
+        var handleDispute = async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
+                return Results.Unauthorized();
+
+            if (string.IsNullOrWhiteSpace(req.Reason))
+                return Results.BadRequest(new { message = "Vui lòng nhập lý do khiếu nại" });
+
+            var evidenceJson = JsonSerializer.Serialize(req.EvidenceUrls ?? new List<string>());
+
+            var rows = await db.ExecuteAsync(@"
+                UPDATE Orders
+                SET status = 'DISPUTED',
+                    deadline_at = NULL,
+                    dispute_reason = @Reason,
+                    buyer_evidence_urls = @EvidenceUrls::jsonb,
+                    updated_at = NOW()
+                WHERE id = @Id
+                  AND buyer_id = @BuyerId
+                  AND status = 'DELIVERED'
+                  AND (deadline_at IS NULL OR NOW() < deadline_at);",
+                new { Id = id, BuyerId = buyerId, req.Reason, EvidenceUrls = evidenceJson }
+            );
+
+            if (rows == 0)
+                return Results.BadRequest(new { message = "Không thể gửi khiếu nại (đơn chưa giao hoặc đã quá 48 giờ kiểm tra)" });
+
+            return Results.Ok(new { message = "Đã gửi khiếu nại thành công. Tiền tiếp tục được giữ an toàn để GudMarket giải quyết." });
+        };
+        orderGroup.MapPost("/{id:guid}/disputes", handleDispute).RequireAuthorization();
+        orderGroup.MapPost("/{id:guid}/dispute", handleDispute).RequireAuthorization();
+
+        // 3. Buyer Submits Return Tracking Code
+        var handleReturnShip = async (Guid id, ReturnShippingRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
+                return Results.Unauthorized();
+
+            if (string.IsNullOrWhiteSpace(req.ReturnTrackingCode))
+                return Results.BadRequest(new { message = "Vui lòng nhập mã vận đơn trả hàng" });
+
+            var rows = await db.ExecuteAsync(@"
+                UPDATE Orders
+                SET status = 'RETURNING',
+                    return_tracking_code = @ReturnTrackingCode,
+                    deadline_at = NOW() + INTERVAL '168 hours',
+                    updated_at = NOW()
+                WHERE id = @Id
+                  AND buyer_id = @BuyerId
+                  AND status = 'RETURN_PENDING';",
+                new { Id = id, BuyerId = buyerId, ReturnTrackingCode = req.ReturnTrackingCode.Trim() }
+            );
+
+            if (rows == 0)
+                return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái chờ gửi trả hàng" });
+
+            return Results.Ok(new { message = "Đã cập nhật mã vận đơn trả hàng. GudMarket sẽ theo dõi lộ trình trả kiện." });
+        };
+        orderGroup.MapPost("/{id:guid}/return-ship", handleReturnShip).RequireAuthorization();
+        orderGroup.MapPost("/{id:guid}/return-shipping", handleReturnShip).RequireAuthorization();
+
+        // 4. Return Package Delivered to Seller (Carrier callback or system update)
+        orderGroup.MapPost("/{id:guid}/return-delivered", async (Guid id, IDbConnection db) =>
+        {
+            var rows = await db.ExecuteAsync(@"
+                UPDATE Orders
+                SET status = 'RETURN_DELIVERED',
+                    deadline_at = NOW() + INTERVAL '48 hours',
+                    updated_at = NOW()
+                WHERE id = @Id AND status = 'RETURNING';",
+                new { Id = id }
+            );
+
+            if (rows == 0)
+                return Results.BadRequest(new { message = "Đơn không ở trạng thái đang trả hàng" });
+
+            return Results.Ok(new { message = "Hàng trả đã đến người bán. Người bán có 48 giờ kiểm tra kiện hàng." });
+        });
+
+        // 5. Seller Confirms Return Received & Item OK -> 100% Refund Buyer
+        orderGroup.MapPost("/{id:guid}/return-confirm", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
+                return Results.Unauthorized();
+
+            var refundSql = @"
+                WITH claimed AS (
+                    SELECT id, product_id, buyer_id, amount
+                    FROM Orders
+                    WHERE id = @Id AND seller_id = @SellerId AND status = 'RETURN_DELIVERED'
+                    FOR UPDATE
+                ),
+                updated_order AS (
+                    UPDATE Orders o
+                    SET status = 'CLOSED_REFUNDED', deadline_at = NULL, completed_at = NOW(), updated_at = NOW()
+                    FROM claimed c WHERE o.id = c.id
+                    RETURNING o.id, o.product_id, o.buyer_id, o.amount
+                ),
+                updated_product AS (
+                    UPDATE Products p
+                    SET status = 'AVAILABLE', updated_at = NOW()
+                    FROM updated_order u WHERE p.id = u.product_id
+                ),
+                updated_buyer AS (
+                    UPDATE Users u
+                    SET balance = u.balance + o.amount, updated_at = NOW()
+                    FROM updated_order o WHERE u.id = o.buyer_id
+                    RETURNING u.id, u.balance, u.locked_balance
+                )
+                INSERT INTO WalletTransactions (
+                    user_id, order_id, type, amount, balance_after, locked_balance_after, description
+                )
+                SELECT
+                    o.buyer_id, o.id, 'ESCROW_REFUND', o.amount, u.balance, u.locked_balance,
+                    'Hoàn tiền 100% sau khi người bán nhận lại hàng trả thành công'
+                FROM updated_order o JOIN updated_buyer u ON u.id = o.buyer_id;";
+
+            var affected = await db.ExecuteAsync(refundSql, new { Id = id, SellerId = sellerId });
+            if (affected == 0)
+                return Results.BadRequest(new { message = "Không thể xác nhận (đơn không ở trạng thái hàng trả đã giao hoặc bạn không phải người bán)" });
+
+            return Results.Ok(new { message = "Đã xác nhận nhận lại hàng. Tiền đã được hoàn lại 100% vào ví người mua." });
+        }).RequireAuthorization();
+
+        // 6. Seller Disputes Returned Item (Damaged/Swapped)
+        orderGroup.MapPost("/{id:guid}/return-dispute", async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
+                return Results.Unauthorized();
+
+            if (string.IsNullOrWhiteSpace(req.Reason))
+                return Results.BadRequest(new { message = "Vui lòng nhập lý do kiện hàng trả bị lỗi/tráo đổi" });
+
+            var evidenceJson = JsonSerializer.Serialize(req.EvidenceUrls ?? new List<string>());
+
+            var rows = await db.ExecuteAsync(@"
+                UPDATE Orders
+                SET status = 'RETURN_DISPUTED',
+                    deadline_at = NULL,
+                    return_dispute_reason = @Reason,
+                    return_seller_evidence_urls = @EvidenceUrls::jsonb,
+                    updated_at = NOW()
+                WHERE id = @Id
+                  AND seller_id = @SellerId
+                  AND status = 'RETURN_DELIVERED'
+                  AND (deadline_at IS NULL OR NOW() < deadline_at);",
+                new { Id = id, SellerId = sellerId, req.Reason, EvidenceUrls = evidenceJson }
+            );
+
+            if (rows == 0)
+                return Results.BadRequest(new { message = "Không thể khiếu nại hàng trả (đơn chưa giao trả hoặc đã hết 48h kiểm tra)" });
+
+            return Results.Ok(new { message = "Đã ghi nhận khiếu nại hàng trả. Ban quản trị GudMarket sẽ can thiệp phân xử." });
+        }).RequireAuthorization();
+
+        // 7. Admin Dispute Resolution (3 Rulings)
+        var handleResolve = async (Guid id, ResolveDisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN"))
+                return Results.Forbid();
+
+            var adminIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var adminId = Guid.TryParse(adminIdStr, out var aId) ? aId : (Guid?)null;
+
+            var decision = req.Decision?.ToUpperInvariant();
+            if (decision != "RELEASE_SELLER" && decision != "REFUND_BUYER" && decision != "REQUIRE_RETURN")
+                return Results.BadRequest(new { message = "Quyết định không hợp lệ (RELEASE_SELLER, REFUND_BUYER, REQUIRE_RETURN)" });
+
+            if (decision == "RELEASE_SELLER")
+            {
+                var sql = @"
+                    WITH claimed AS (
+                        SELECT id, product_id, seller_id, seller_net_amount
+                        FROM Orders
+                        WHERE id = @Id AND status IN ('DISPUTED', 'RETURN_DISPUTED')
+                        FOR UPDATE
+                    ),
+                    updated_order AS (
+                        UPDATE Orders o
+                        SET status = 'COMPLETED', deadline_at = NULL, completed_at = NOW(),
+                            admin_resolution_note = @Note, resolved_by = @AdminId, updated_at = NOW()
+                        FROM claimed c WHERE o.id = c.id
+                        RETURNING o.id, o.product_id, o.seller_id, o.seller_net_amount
+                    ),
+                    updated_product AS (
+                        UPDATE Products p
+                        SET status = 'SOLD', updated_at = NOW()
+                        FROM updated_order u WHERE p.id = u.product_id
+                    ),
+                    updated_seller AS (
+                        UPDATE Users u
+                        SET balance = u.balance + o.seller_net_amount, updated_at = NOW()
+                        FROM updated_order o WHERE u.id = o.seller_id
+                        RETURNING u.id, u.balance, u.locked_balance
+                    )
+                    INSERT INTO WalletTransactions (
+                        user_id, order_id, type, amount, balance_after, locked_balance_after, description
+                    )
+                    SELECT
+                        o.seller_id, o.id, 'ESCROW_RELEASE', o.seller_net_amount, u.balance, u.locked_balance,
+                        'Phán quyết Admin: Chuyển tiền cho người bán'
+                    FROM updated_order o JOIN updated_seller u ON u.id = o.seller_id;";
+
+                var affected = await db.ExecuteAsync(sql, new { Id = id, req.Note, AdminId = adminId });
+                if (affected == 0)
+                    return Results.BadRequest(new { message = "Đơn không ở trạng thái tranh chấp hợp lệ" });
+
+                return Results.Ok(new { message = "Đã phán quyết: Chuyển tiền thành công vào ví người bán." });
+            }
+            else if (decision == "REFUND_BUYER")
+            {
+                var sql = @"
+                    WITH claimed AS (
+                        SELECT id, product_id, buyer_id, amount
+                        FROM Orders
+                        WHERE id = @Id AND status IN ('DISPUTED', 'RETURN_DISPUTED')
+                        FOR UPDATE
+                    ),
+                    updated_order AS (
+                        UPDATE Orders o
+                        SET status = 'CLOSED_REFUNDED', deadline_at = NULL, completed_at = NOW(),
+                            admin_resolution_note = @Note, resolved_by = @AdminId, updated_at = NOW()
+                        FROM claimed c WHERE o.id = c.id
+                        RETURNING o.id, o.product_id, o.buyer_id, o.amount
+                    ),
+                    updated_product AS (
+                        UPDATE Products p
+                        SET status = 'AVAILABLE', updated_at = NOW()
+                        FROM updated_order u WHERE p.id = u.product_id
+                    ),
+                    updated_buyer AS (
+                        UPDATE Users u
+                        SET balance = u.balance + o.amount, updated_at = NOW()
+                        FROM updated_order o WHERE u.id = o.buyer_id
+                        RETURNING u.id, u.balance, u.locked_balance
+                    )
+                    INSERT INTO WalletTransactions (
+                        user_id, order_id, type, amount, balance_after, locked_balance_after, description
+                    )
+                    SELECT
+                        o.buyer_id, o.id, 'ESCROW_REFUND', o.amount, u.balance, u.locked_balance,
+                        'Phán quyết Admin: Hoàn 100% tiền vào ví người mua'
+                    FROM updated_order o JOIN updated_buyer u ON u.id = o.buyer_id;";
+
+                var affected = await db.ExecuteAsync(sql, new { Id = id, req.Note, AdminId = adminId });
+                if (affected == 0)
+                    return Results.BadRequest(new { message = "Đơn không ở trạng thái tranh chấp hợp lệ" });
+
+                return Results.Ok(new { message = "Đã phán quyết: Hoàn tiền 100% thành công vào ví người mua." });
+            }
+            else // REQUIRE_RETURN
+            {
+                var rows = await db.ExecuteAsync(@"
+                    UPDATE Orders
+                    SET status = 'RETURN_PENDING',
+                        deadline_at = NOW() + INTERVAL '72 hours',
+                        admin_resolution_note = @Note,
+                        resolved_by = @AdminId,
+                        updated_at = NOW()
+                    WHERE id = @Id AND status = 'DISPUTED';",
+                    new { Id = id, req.Note, AdminId = adminId }
+                );
+
+                if (rows == 0)
+                    return Results.BadRequest(new { message = "Đơn không ở trạng thái khiếu nại" });
+
+                return Results.Ok(new { message = "Đã phán quyết: Yêu cầu người mua gửi trả hàng trong 72 giờ." });
+            }
+        };
+
+        orderGroup.MapPost("/{id:guid}/resolve-dispute", handleResolve).RequireAuthorization();
+        app.MapPost("/api/admin/disputes/{id:guid}/resolve", handleResolve).RequireAuthorization().WithTags("Admin");
+
+        // 8. Admin List Disputed Orders
+        app.MapGet("/api/admin/disputes", async (ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN"))
+                return Results.Forbid();
+
+            var disputes = await db.QueryAsync<dynamic>(@"
+                SELECT
+                    o.id,
+                    o.order_code,
+                    o.product_id,
+                    p.title AS product_title,
+                    p.image_urls AS product_images,
+                    o.amount,
+                    o.platform_fee,
+                    o.seller_net_amount,
+                    o.status,
+                    o.buyer_id,
+                    ub.full_name AS buyer_name,
+                    ub.email AS buyer_email,
+                    o.seller_id,
+                    us.full_name AS seller_name,
+                    us.email AS seller_email,
+                    o.dispute_reason,
+                    o.buyer_evidence_urls,
+                    o.return_tracking_code,
+                    o.return_dispute_reason,
+                    o.return_seller_evidence_urls,
+                    o.admin_resolution_note,
+                    o.created_at,
+                    o.updated_at
+                FROM Orders o
+                JOIN Products p ON p.id = o.product_id
+                JOIN Users ub ON ub.id = o.buyer_id
+                JOIN Users us ON us.id = o.seller_id
+                WHERE o.status IN ('DISPUTED', 'RETURN_DISPUTED')
+                ORDER BY o.updated_at DESC;"
+            );
+
+            return Results.Ok(disputes);
+        }).RequireAuthorization().WithTags("Admin");
+    }
+}
+

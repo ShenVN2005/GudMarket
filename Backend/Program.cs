@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text;
 using Backend.Features.Auth;
+using Backend.Features.Disputes;
 using Backend.Features.Orders;
 using Backend.Features.Payments;
 using Backend.Features.Products;
@@ -157,6 +158,7 @@ app.MapAuthEndpoints();
 app.MapProductEndpoints();
 app.MapOrderEndpoints();
 app.MapPayOsEndpoints();
+app.MapDisputeEndpoints();
 
 app.MapControllers();
 
