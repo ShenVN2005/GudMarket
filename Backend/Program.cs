@@ -103,14 +103,17 @@ try
         var sql = await File.ReadAllTextAsync(initSqlPath);
         await db.ExecuteAsync(sql);
 
-        // Ensure default accounts have verified BCrypt hash for '123456'
-        var standardHash = BCrypt.Net.BCrypt.HashPassword("123456");
+        // Root Admin: admin@admin.com / password: admin
+        var adminPasswordHash = BCrypt.Net.BCrypt.HashPassword("admin");
+        var standardUserHash = BCrypt.Net.BCrypt.HashPassword("123456");
         await db.ExecuteAsync(@"
-            UPDATE Users
-            SET password_hash = @Hash
-            WHERE email IN ('admin@gudmarket.local', 'nguyenvanan@gmail.com', 'tranminh@gmail.com');",
-            new { Hash = standardHash }
-        );
+            INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
+            VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @AdminHash, 'Quản trị viên Hệ thống', 'ADMIN', 10000000, 0)
+            ON CONFLICT (email) DO UPDATE SET password_hash = @AdminHash, role = 'ADMIN';
+
+            UPDATE Users SET password_hash = @UserHash WHERE email IN ('nguyenvanan@gmail.com', 'tranminh@gmail.com');
+            DELETE FROM Users WHERE email = 'admin@gudmarket.local';
+        ", new { AdminHash = adminPasswordHash, UserHash = standardUserHash });
         app.Logger.LogInformation("Database schema and seed data initialized successfully.");
     }
 }

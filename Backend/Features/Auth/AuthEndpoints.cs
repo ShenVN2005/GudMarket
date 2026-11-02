@@ -9,6 +9,8 @@ namespace Backend.Features.Auth;
 
 public record RegisterRequest(string Email, string Password, string FullName);
 public record LoginRequest(string Email, string Password);
+public record AdminCreateUserRequest(string Email, string Password, string FullName, string Role);
+public record AdminUpdateUserRequest(string? FullName, string? Role, string? Password);
 public record UserDto(
     Guid Id,
     string Email,
@@ -50,7 +52,7 @@ public static class AuthEndpoints
             var now = DateTime.UtcNow;
 
             var normalizedEmail = req.Email.Trim().ToLower();
-            var role = normalizedEmail.Contains("admin") ? "ADMIN" : "USER";
+            const string role = "USER"; // Public registration can ONLY create normal USER accounts
 
             await db.ExecuteAsync(
                 @"INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance, created_at, updated_at)
@@ -127,6 +129,110 @@ public static class AuthEndpoints
         })
         .RequireAuthorization()
         .WithTags("Auth");
+
+        // Admin User Management Endpoints (The ONLY way to create/manage Admin accounts)
+        var adminGroup = app.MapGroup("/api/admin/users").WithTags("Admin").RequireAuthorization();
+
+        // 1. List all users
+        adminGroup.MapGet("/", async (ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN")) return Results.Forbid();
+
+            var users = await db.QueryAsync<UserDto>(@"
+                SELECT id, email, full_name, role, balance, locked_balance, created_at, updated_at
+                FROM Users
+                ORDER BY created_at DESC;"
+            );
+            return Results.Ok(users);
+        });
+
+        // 2. Create User / Admin (The ONLY way to create additional Admin accounts)
+        adminGroup.MapPost("/", async (AdminCreateUserRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN")) return Results.Forbid();
+
+            if (string.IsNullOrWhiteSpace(req.Email) || !req.Email.Contains('@'))
+                return Results.BadRequest(new { message = "Email không hợp lệ" });
+
+            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 4)
+                return Results.BadRequest(new { message = "Mật khẩu tối thiểu 4 ký tự" });
+
+            if (string.IsNullOrWhiteSpace(req.FullName))
+                return Results.BadRequest(new { message = "Họ tên không được để trống" });
+
+            var role = req.Role?.ToUpperInvariant() == "ADMIN" ? "ADMIN" : "USER";
+            var normalizedEmail = req.Email.Trim().ToLower();
+
+            var existing = await db.QuerySingleOrDefaultAsync<Guid?>(
+                "SELECT id FROM Users WHERE email = @Email",
+                new { Email = normalizedEmail }
+            );
+            if (existing.HasValue)
+                return Results.Conflict(new { message = "Email này đã tồn tại trong hệ thống" });
+
+            var hash = BCrypt.Net.BCrypt.HashPassword(req.Password);
+            var id = Guid.NewGuid();
+            var now = DateTime.UtcNow;
+
+            await db.ExecuteAsync(@"
+                INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance, created_at, updated_at)
+                VALUES (@Id, @Email, @Hash, @FullName, @Role, 0, 0, @Now, @Now);",
+                new { Id = id, Email = normalizedEmail, Hash = hash, req.FullName, Role = role, Now = now }
+            );
+
+            return Results.Ok(new UserDto(id, normalizedEmail, req.FullName, role, 0, 0, now, now));
+        });
+
+        // 3. Update User (Role, FullName, Password)
+        adminGroup.MapPatch("/{id:guid}", async (Guid id, AdminUpdateUserRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN")) return Results.Forbid();
+
+            var target = await db.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT id, email, role FROM Users WHERE id = @Id",
+                new { Id = id }
+            );
+            if (target == null)
+                return Results.NotFound(new { message = "Không tìm thấy người dùng" });
+
+            string? newHash = !string.IsNullOrWhiteSpace(req.Password) ? BCrypt.Net.BCrypt.HashPassword(req.Password) : null;
+            string? newRole = req.Role != null ? (req.Role.ToUpperInvariant() == "ADMIN" ? "ADMIN" : "USER") : null;
+
+            await db.ExecuteAsync(@"
+                UPDATE Users
+                SET full_name = COALESCE(@FullName, full_name),
+                    role = COALESCE(@Role, role),
+                    password_hash = COALESCE(@Hash, password_hash),
+                    updated_at = NOW()
+                WHERE id = @Id;",
+                new { Id = id, req.FullName, Role = newRole, Hash = newHash }
+            );
+
+            return Results.Ok(new { message = "Cập nhật thông tin tài khoản thành công" });
+        });
+
+        // 4. Delete User (Cannot delete yourself or root admin)
+        adminGroup.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        {
+            if (!user.IsInRole("ADMIN")) return Results.Forbid();
+
+            var currentUserIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (Guid.TryParse(currentUserIdStr, out var currentAdminId) && currentAdminId == id)
+                return Results.BadRequest(new { message = "Không thể tự xóa tài khoản của chính mình" });
+
+            var target = await db.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT email FROM Users WHERE id = @Id",
+                new { Id = id }
+            );
+            if (target == null)
+                return Results.NotFound(new { message = "Không tìm thấy người dùng" });
+
+            if ((string)target.email == "admin@admin.com")
+                return Results.BadRequest(new { message = "Không thể xóa tài khoản Quản trị viên gốc (admin@admin.com)" });
+
+            await db.ExecuteAsync("DELETE FROM Users WHERE id = @Id;", new { Id = id });
+            return Results.Ok(new { message = "Đã xóa tài khoản thành công" });
+        });
     }
 
     public static string GenerateToken(UserDto user, IConfiguration config)

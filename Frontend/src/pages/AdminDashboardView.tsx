@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import type { Product, Order, WithdrawRequest } from '../api/types';
+import React, { useState, useEffect } from 'react';
+import type { Product, Order, WithdrawRequest, User } from '../api/types';
 import { formatCurrency, ORDER_STATUS_LABELS, PRODUCT_STATUS_LABELS } from '../api/types';
+import { apiClient } from '../api/client';
 
 interface AdminDashboardViewProps {
   products: Product[];
@@ -18,7 +19,7 @@ interface AdminDashboardViewProps {
   onBackToMarketplace: () => void;
 }
 
-type AdminTab = 'PRODUCTS' | 'DISPUTES' | 'WITHDRAWALS';
+type AdminTab = 'PRODUCTS' | 'DISPUTES' | 'WITHDRAWALS' | 'USERS';
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   products,
@@ -35,6 +36,82 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [selectedQrWithdraw, setSelectedQrWithdraw] = useState<WithdrawRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Admin User Management State
+  const [adminUsers, setAdminUsers] = useState<User[]>([]);
+  const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserFullName, setNewUserFullName] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'USER' | 'ADMIN'>('USER');
+
+  useEffect(() => {
+    let isMounted = true;
+    if (activeTab === 'USERS') {
+      apiClient.getAdminUsers()
+        .then((list) => {
+          if (isMounted && list) setAdminUsers(list);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab]);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserEmail || !newUserPassword || !newUserFullName) {
+      alert('Vui lòng nhập đầy đủ thông tin');
+      return;
+    }
+    try {
+      const created = await apiClient.createAdminUser({
+        email: newUserEmail,
+        password: newUserPassword,
+        fullName: newUserFullName,
+        role: newUserRole,
+      });
+      setAdminUsers((prev) => [created, ...prev]);
+      setIsCreateUserOpen(false);
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setNewUserFullName('');
+      setNewUserRole('USER');
+      setNotice(`Đã tạo tài khoản ${created.role === 'ADMIN' ? 'Quản trị viên (ADMIN)' : 'Người dùng'} thành công!`);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Lỗi tạo tài khoản');
+    }
+  };
+
+  const handleToggleRole = async (targetUser: User) => {
+    const newRole: 'USER' | 'ADMIN' = targetUser.role === 'ADMIN' ? 'USER' : 'ADMIN';
+    if (!confirm(`Bạn có chắc muốn đổi quyền của ${targetUser.email} thành ${newRole}?`)) return;
+    try {
+      await apiClient.updateAdminUser(targetUser.id, { role: newRole });
+      setAdminUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, role: newRole } : u))
+      );
+      setNotice(`Đã đổi quyền của ${targetUser.email} thành ${newRole}`);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Lỗi cập nhật quyền');
+    }
+  };
+
+  const handleDeleteUser = async (targetUser: User) => {
+    if (targetUser.email === 'admin@admin.com') {
+      alert('Không thể xóa tài khoản Quản trị viên gốc (admin@admin.com)!');
+      return;
+    }
+    if (!confirm(`Bạn có chắc muốn xóa vĩnh viễn tài khoản ${targetUser.email}?`)) return;
+    try {
+      await apiClient.deleteAdminUser(targetUser.id);
+      setAdminUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
+      setNotice(`Đã xóa tài khoản ${targetUser.email}`);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Lỗi xóa tài khoản');
+    }
+  };
 
   const pendingProducts = products.filter((p) => p.status === 'PENDING_APPROVAL');
   const disputedOrders = orders.filter(
@@ -136,6 +213,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             }`}
           >
             Duyệt rút tiền &amp; Quỹ ({pendingWithdrawals.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('USERS')}
+            className={`px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+              activeTab === 'USERS' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            Quản lý tài khoản ({adminUsers.length || '...'})
           </button>
         </div>
       </div>
@@ -469,6 +555,179 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: QUẢN LÝ TÀI KHOẢN (USERS & ADMINS) */}
+      {activeTab === 'USERS' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-zinc-200/90 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                  <span>Danh sách người dùng &amp; Quản trị viên ({adminUsers.length} tài khoản)</span>
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Đăng ký công khai chỉ tạo tài khoản Người dùng. Đây là nơi duy nhất để cấp thêm quyền Quản trị viên (ADMIN).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateUserOpen(true)}
+                className="px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+              >
+                <span>+ Thêm tài khoản mới</span>
+              </button>
+            </div>
+
+            {/* Users Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border border-zinc-200/80 rounded-xl overflow-hidden divide-y divide-zinc-200/80">
+                <thead className="bg-zinc-50 text-zinc-600 font-semibold uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Họ và tên</th>
+                    <th className="px-4 py-3">Email</th>
+                    <th className="px-4 py-3">Vai trò</th>
+                    <th className="px-4 py-3">Số dư ví</th>
+                    <th className="px-4 py-3">Ngày tạo</th>
+                    <th className="px-4 py-3 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 bg-white">
+                  {adminUsers.map((u) => (
+                    <tr key={u.id} className="hover:bg-zinc-50/70 transition-colors">
+                      <td className="px-4 py-3 font-medium text-zinc-900">{u.fullName}</td>
+                      <td className="px-4 py-3 font-mono text-zinc-600">{u.email}</td>
+                      <td className="px-4 py-3">
+                        {u.role === 'ADMIN' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                            QUẢN TRỊ VIÊN
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-700">
+                            NGƯỜI DÙNG
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums font-semibold text-zinc-800">
+                        {formatCurrency(u.balance || 0)}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-400 text-[11px]">
+                        {new Date(u.createdAt).toLocaleDateString('vi-VN')}
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-2">
+                        {u.email !== 'admin@admin.com' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleRole(u)}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+                            >
+                              {u.role === 'ADMIN' ? 'Hạ xuống USER' : 'Nâng lên ADMIN'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(u)}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            >
+                              Xóa
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400 italic">Admin gốc (Bảo vệ)</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thêm tài khoản mới */}
+      {isCreateUserOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200/90 w-full max-w-md p-6 space-y-4 text-zinc-900">
+            <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
+              <h3 className="font-bold text-sm text-zinc-900">Thêm tài khoản mới vào hệ thống</h3>
+              <button
+                type="button"
+                onClick={() => setIsCreateUserOpen(false)}
+                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Họ và tên</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="VD: Lê Thị Lan"
+                  value={newUserFullName}
+                  onChange={(e) => setNewUserFullName(e.target.value)}
+                  className="w-full h-9 px-3 bg-zinc-50 border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Email đăng nhập</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="VD: lan@gudmarket.vn"
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  className="w-full h-9 px-3 bg-zinc-50 border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Mật khẩu</label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Tối thiểu 4 ký tự"
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                  className="w-full h-9 px-3 bg-zinc-50 border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Phân quyền tài khoản</label>
+                <select
+                  value={newUserRole}
+                  onChange={(e) => setNewUserRole(e.target.value as 'USER' | 'ADMIN')}
+                  className="w-full h-9 px-3 bg-zinc-50 border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800 font-medium"
+                >
+                  <option value="USER">Người dùng thông thường (USER)</option>
+                  <option value="ADMIN">Quản trị viên toàn quyền (ADMIN)</option>
+                </select>
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-2 border-t border-zinc-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateUserOpen(false)}
+                  className="px-3.5 py-2 text-zinc-600 hover:bg-zinc-100 rounded-xl cursor-pointer font-semibold"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
+                >
+                  Tạo tài khoản
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -212,4 +212,29 @@ export const apiClient = {
       status: string;
     }>('/admin/reconciliation');
   },
+
+  // 6. Admin User Management (The only way to create Admin accounts)
+  getAdminUsers() {
+    return request<User[]>('/admin/users');
+  },
+
+  createAdminUser(data: { email: string; password: string; fullName: string; role: 'USER' | 'ADMIN' }) {
+    return request<User>('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  updateAdminUser(id: string, data: { fullName?: string; role?: 'USER' | 'ADMIN'; password?: string }) {
+    return request<{ message: string }>(`/admin/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  deleteAdminUser(id: string) {
+    return request<{ message: string }>(`/admin/users/${id}`, {
+      method: 'DELETE',
+    });
+  },
 };

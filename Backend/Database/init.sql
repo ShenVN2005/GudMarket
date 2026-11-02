@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON WalletTransactions(user_id, cre
 -- BCrypt hash của '123456': $2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a
 INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
 VALUES
-    ('a0000000-0000-0000-0000-000000000001', 'admin@gudmarket.local', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Quản trị viên GudMarket', 'ADMIN', 10000000, 0),
+    ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Quản trị viên Hệ thống', 'ADMIN', 10000000, 0),
     ('b0000000-0000-0000-0000-000000000002', 'nguyenvanan@gmail.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Nguyễn Văn An', 'USER', 2500000, 0),
     ('c0000000-0000-0000-0000-000000000003', 'tranminh@gmail.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Trần Minh', 'USER', 5000000, 0)
 ON CONFLICT (email) DO NOTHING;
