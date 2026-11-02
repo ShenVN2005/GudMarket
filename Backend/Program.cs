@@ -65,11 +65,12 @@ builder.Services.AddSwaggerGen(c =>
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "GudMarket API", Version = "v1" });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
-        Description = "Nhập token JWT theo định dạng: Bearer {token}",
+        Description = "Nhập trực tiếp chuỗi token (Swagger sẽ tự thêm tiền tố Bearer)",
         Name = "Authorization",
         In = ParameterLocation.Header,
-        Type = SecuritySchemeType.ApiKey,
-        Scheme = "Bearer"
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT"
     });
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
@@ -88,6 +89,24 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Auto-initialize DB Schema if init.sql exists
+try
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<IDbConnection>();
+    var initSqlPath = Path.Combine(app.Environment.ContentRootPath, "Database", "init.sql");
+    if (File.Exists(initSqlPath))
+    {
+        var sql = await File.ReadAllTextAsync(initSqlPath);
+        await db.ExecuteAsync(sql);
+        app.Logger.LogInformation("Database schema and seed data initialized successfully.");
+    }
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Could not auto-apply init.sql. Ensure database is running.");
+}
 
 // 4. Pipeline Configuration
 if (app.Environment.IsDevelopment())

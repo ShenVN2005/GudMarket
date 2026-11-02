@@ -19,6 +19,9 @@ public class EscrowCronWorker : BackgroundService
     {
         _logger.LogInformation("EscrowCronWorker background worker started.");
 
+        // Wait 5 seconds on startup to allow database initialization to complete
+        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
