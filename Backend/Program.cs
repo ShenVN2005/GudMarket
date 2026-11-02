@@ -12,6 +12,9 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Load local secrets if present (ignored by git)
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
 // 1. Database Connection (NpgsqlDataSource & IDbConnection for Dapper)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Host=localhost;Port=5432;Database=gudmarket_db;Username=appuser;Password=REDACTED_DB_PASSWORD";
