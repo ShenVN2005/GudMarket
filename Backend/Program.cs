@@ -1,5 +1,11 @@
 using System.Data;
+using System.Text;
+using Backend.Features.Auth;
+using Backend.Features.Products;
 using Dapper;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,7 +18,29 @@ var dataSource = new NpgsqlDataSourceBuilder(connectionString).Build();
 builder.Services.AddSingleton(dataSource);
 builder.Services.AddScoped<IDbConnection>(_ => dataSource.CreateConnection());
 
-// 2. CORS Policy for Frontend (Vite: http://localhost:5173)
+// 2. JWT Authentication & Authorization
+var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "REDACTED_JWT_SECRET";
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "GudMarket";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "GudMarketApp";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+// 3. CORS Policy for Frontend (Vite: http://localhost:5173)
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -26,11 +54,36 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "GudMarket API", Version = "v1" });
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Description = "Nhập token JWT theo định dạng: Bearer {token}",
+        Name = "Authorization",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.ApiKey,
+        Scheme = "Bearer"
+    });
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
+        }
+    });
+});
 
 var app = builder.Build();
 
-// 3. Pipeline Configuration
+// 4. Pipeline Configuration
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -39,7 +92,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("AllowFrontend");
 
-// 4. Static Files for Evidence Uploads (/uploads/evidence)
+// 5. Static Files for Evidence Uploads (/uploads/evidence)
 var uploadsPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "uploads", "evidence");
 if (!Directory.Exists(uploadsPath))
 {
@@ -47,7 +100,10 @@ if (!Directory.Exists(uploadsPath))
 }
 app.UseStaticFiles();
 
-// 5. Database Health Check Endpoint
+app.UseAuthentication();
+app.UseAuthorization();
+
+// 6. Database Health Check Endpoint
 app.MapGet("/api/health/db", async (IDbConnection db) =>
 {
     try
@@ -70,6 +126,10 @@ app.MapGet("/api/health/db", async (IDbConnection db) =>
     }
 })
 .WithName("GetDbHealth");
+
+// 7. Feature Endpoints Mapping
+app.MapAuthEndpoints();
+app.MapProductEndpoints();
 
 app.MapControllers();
 

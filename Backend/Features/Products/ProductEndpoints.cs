@@ -1,0 +1,250 @@
+using System.Data;
+using System.Security.Claims;
+using System.Text.Json;
+using Dapper;
+
+namespace Backend.Features.Products;
+
+public record CreateProductRequest(
+    string Title,
+    string Description,
+    long Price,
+    string? Location,
+    List<string>? ImageUrls
+);
+
+public record UpdateProductStatusRequest(string Status);
+
+public record ProductDto(
+    Guid Id,
+    Guid SellerId,
+    string SellerName,
+    string SellerLocation,
+    string Title,
+    string Description,
+    long Price,
+    string[] ImageUrls,
+    string Status,
+    DateTime CreatedAt,
+    DateTime UpdatedAt
+);
+
+public static class ProductEndpoints
+{
+    public static void MapProductEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/products").WithTags("Products");
+
+        // 1. Get products list with search & status filters
+        group.MapGet("/", async (
+            string? search,
+            string? status,
+            IDbConnection db) =>
+        {
+            var sql = @"
+                SELECT
+                    p.id,
+                    p.seller_id AS SellerId,
+                    u.full_name AS SellerName,
+                    p.location AS SellerLocation,
+                    p.title,
+                    p.description,
+                    p.price,
+                    p.image_urls::text AS ImageUrlsJson,
+                    p.status,
+                    p.created_at AS CreatedAt,
+                    p.updated_at AS UpdatedAt
+                FROM Products p
+                JOIN Users u ON p.seller_id = u.id
+                WHERE (@Status IS NULL OR @Status = 'all' OR p.status = @Status)
+                  AND (@Search IS NULL OR p.title ILIKE @SearchPattern OR p.description ILIKE @SearchPattern)
+                ORDER BY p.created_at DESC";
+
+            var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+            var filterStatus = string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status;
+
+            var rows = await db.QueryAsync<dynamic>(sql, new
+            {
+                Status = filterStatus,
+                Search = search,
+                SearchPattern = searchPattern
+            });
+
+            var result = rows.Select(r => new ProductDto(
+                (Guid)r.id,
+                (Guid)r.sellerid,
+                (string)r.sellername,
+                (string)r.sellerlocation,
+                (string)r.title,
+                (string)r.description,
+                (long)r.price,
+                string.IsNullOrEmpty((string)r.imageurlsjson)
+                    ? Array.Empty<string>()
+                    : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
+                (string)r.status,
+                (DateTime)r.createdat,
+                (DateTime)r.updatedat
+            ));
+
+            return Results.Ok(result);
+        });
+
+        // 2. Get single product by id
+        group.MapGet("/{id:guid}", async (Guid id, IDbConnection db) =>
+        {
+            var sql = @"
+                SELECT
+                    p.id,
+                    p.seller_id AS SellerId,
+                    u.full_name AS SellerName,
+                    p.location AS SellerLocation,
+                    p.title,
+                    p.description,
+                    p.price,
+                    p.image_urls::text AS ImageUrlsJson,
+                    p.status,
+                    p.created_at AS CreatedAt,
+                    p.updated_at AS UpdatedAt
+                FROM Products p
+                JOIN Users u ON p.seller_id = u.id
+                WHERE p.id = @Id";
+
+            var r = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new { Id = id });
+            if (r == null) return Results.NotFound(new { message = "Không tìm thấy sản phẩm" });
+
+            var product = new ProductDto(
+                (Guid)r.id,
+                (Guid)r.sellerid,
+                (string)r.sellername,
+                (string)r.sellerlocation,
+                (string)r.title,
+                (string)r.description,
+                (long)r.price,
+                string.IsNullOrEmpty((string)r.imageurlsjson)
+                    ? Array.Empty<string>()
+                    : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
+                (string)r.status,
+                (DateTime)r.createdat,
+                (DateTime)r.updatedat
+            );
+
+            return Results.Ok(product);
+        });
+
+        // 3. Create product listing
+        group.MapPost("/", async (
+            CreateProductRequest req,
+            ClaimsPrincipal user,
+            IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
+                return Results.Unauthorized();
+
+            if (string.IsNullOrWhiteSpace(req.Title))
+                return Results.BadRequest(new { message = "Tiêu đề không được để trống" });
+
+            if (req.Price < 2000)
+                return Results.BadRequest(new { message = "Giá bán tối thiểu là 2.000 đ" });
+
+            var role = user.FindFirstValue(ClaimTypes.Role);
+            var initialStatus = role == "ADMIN" ? "AVAILABLE" : "PENDING_APPROVAL";
+
+            var productId = Guid.NewGuid();
+            var now = DateTime.UtcNow;
+            var location = string.IsNullOrWhiteSpace(req.Location) ? "Toàn quốc" : req.Location.Trim();
+            var imagesJson = JsonSerializer.Serialize(req.ImageUrls ?? new List<string>());
+
+            await db.ExecuteAsync(@"
+                INSERT INTO Products (id, seller_id, title, description, price, location, image_urls, status, created_at, updated_at)
+                VALUES (@Id, @SellerId, @Title, @Description, @Price, @Location, @ImagesJson::jsonb, @Status, @Now, @Now)",
+                new
+                {
+                    Id = productId,
+                    SellerId = sellerId,
+                    Title = req.Title.Trim(),
+                    Description = req.Description?.Trim() ?? "",
+                    req.Price,
+                    Location = location,
+                    ImagesJson = imagesJson,
+                    Status = initialStatus,
+                    Now = now
+                }
+            );
+
+            var sellerName = user.FindFirstValue(ClaimTypes.Name) ?? "Người bán";
+            var createdProduct = new ProductDto(
+                productId,
+                sellerId,
+                sellerName,
+                location,
+                req.Title.Trim(),
+                req.Description?.Trim() ?? "",
+                req.Price,
+                req.ImageUrls?.ToArray() ?? Array.Empty<string>(),
+                initialStatus,
+                now,
+                now
+            );
+
+            return Results.Created($"/api/products/{productId}", createdProduct);
+        })
+        .RequireAuthorization();
+
+        // 4. Update status (Approve/Reject by Admin, Hide/Unhide by Seller)
+        group.MapPatch("/{id:guid}/status", async (
+            Guid id,
+            UpdateProductStatusRequest req,
+            ClaimsPrincipal user,
+            IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
+                return Results.Unauthorized();
+
+            var role = user.FindFirstValue(ClaimTypes.Role);
+
+            var existing = await db.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT id, seller_id, status FROM Products WHERE id = @Id",
+                new { Id = id }
+            );
+
+            if (existing == null)
+                return Results.NotFound(new { message = "Không tìm thấy sản phẩm" });
+
+            var sellerId = (Guid)existing.seller_id;
+            var currentStatus = (string)existing.status;
+            var newStatus = req.Status.ToUpperInvariant();
+
+            // Seller controls: can toggle between AVAILABLE and HIDDEN
+            if (role != "ADMIN" && callerId == sellerId)
+            {
+                if (currentStatus == "RESERVED" || currentStatus == "SOLD")
+                    return Results.BadRequest(new { message = "Không thể đổi trạng thái khi sản phẩm đang có giao dịch hoặc đã bán" });
+
+                if (newStatus != "AVAILABLE" && newStatus != "HIDDEN")
+                    return Results.BadRequest(new { message = "Người bán chỉ có thể chuyển đổi giữa Đang bán và Đang ẩn" });
+            }
+            // Admin controls: approve or reject
+            else if (role == "ADMIN")
+            {
+                if (newStatus != "AVAILABLE" && newStatus != "REJECTED" && newStatus != "HIDDEN")
+                    return Results.BadRequest(new { message = "Trạng thái không hợp lệ cho Admin" });
+            }
+            else
+            {
+                return Results.Forbid();
+            }
+
+            var now = DateTime.UtcNow;
+            await db.ExecuteAsync(
+                "UPDATE Products SET status = @Status, updated_at = @Now WHERE id = @Id",
+                new { Status = newStatus, Now = now, Id = id }
+            );
+
+            return Results.Ok(new { id, status = newStatus, message = "Cập nhật trạng thái thành công" });
+        })
+        .RequireAuthorization();
+    }
+}
+

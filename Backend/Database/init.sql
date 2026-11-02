@@ -21,12 +21,14 @@ CREATE TABLE IF NOT EXISTS Products (
     title VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
     price BIGINT NOT NULL CHECK (price >= 2000),
+    location VARCHAR(128) NOT NULL DEFAULT 'Toàn quốc',
     image_urls JSONB NOT NULL DEFAULT '[]',
     status VARCHAR(32) NOT NULL DEFAULT 'PENDING_APPROVAL'
         CHECK (status IN ('PENDING_APPROVAL', 'AVAILABLE', 'RESERVED', 'SOLD', 'REJECTED', 'HIDDEN')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE Products ADD COLUMN IF NOT EXISTS location VARCHAR(128) NOT NULL DEFAULT 'Toàn quốc';
 CREATE INDEX IF NOT EXISTS idx_products_status ON Products(status, created_at DESC);
 
 -- 3. ORDERS (State machine, Vận đơn & Tranh chấp 1-1)
