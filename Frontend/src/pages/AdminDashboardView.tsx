@@ -208,7 +208,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <div className="flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
             <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-              Quản trị viên sàn (Admin Dashboard)
+              Admin Dashboard
             </h1>
           </div>
         </div>
@@ -507,7 +507,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
-                <span>Bảng đối soát &amp; cân đối tiền quỹ thời gian thực (Live Fund Reconciliation)</span>
+                <span>Bảng đối soát &amp; cân đối tiền quỹ thời gian thực</span>
               </h2>
               <button
                 type="button"
@@ -542,7 +542,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="flex items-center gap-2">
                   <span className={`w-2 h-2 rounded-full ${reconciliation.discrepancy === 0 ? 'bg-emerald-600' : 'bg-rose-600'}`} />
                   <span className="font-bold text-sm">
-                    {reconciliation.discrepancy === 0 ? 'Hệ thống quỹ cân đối 100% (Khớp tuyệt đối)' : 'Cảnh báo lệch quỹ'}
+                    {reconciliation.discrepancy === 0 ? 'Hệ thống quỹ cân đối 100%' : 'Cảnh báo lệch quỹ'}
                   </span>
                   <span className="text-zinc-400" aria-hidden="true">·</span>
                   <span className="font-medium">
@@ -677,7 +677,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                  <span>Danh sách người dùng &amp; Quản trị viên ({adminUsers.length} tài khoản)</span>
+                  <span>Danh sách người dùng &amp; Quản trị viên</span>
                 </h2>
                 <p className="text-xs text-zinc-500 mt-0.5">
                   Đăng ký công khai chỉ tạo tài khoản Người dùng. Đây là nơi duy nhất để cấp thêm quyền Quản trị viên (ADMIN).
