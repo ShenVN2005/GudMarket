@@ -3,7 +3,6 @@
 /Design
 /TODOLIST
 /.impeccable
-/FrontEndDev
 
 # .NET Build artifacts
 [Bb]in/
@@ -22,3 +21,5 @@ appsettings.Local.json
 .env
 *.env
 .env.*
+/FrontEndDev
+FrontEndDev/skill.md
