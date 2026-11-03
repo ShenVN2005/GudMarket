@@ -106,6 +106,11 @@ try
         var sql = await File.ReadAllTextAsync(initSqlPath);
         await db.ExecuteAsync(sql);
 
+        await db.ExecuteAsync(@"
+            ALTER TABLE Products ADD COLUMN IF NOT EXISTS category VARCHAR(64) NOT NULL DEFAULT 'tech';
+            ALTER TABLE Products ADD COLUMN IF NOT EXISTS condition VARCHAR(64) NOT NULL DEFAULT 'good';
+        ");
+
         // Root Admin: admin@admin.com / password: REDACTED_ADMIN_PASSWORD
         var adminPasswordHash = BCrypt.Net.BCrypt.HashPassword("REDACTED_ADMIN_PASSWORD");
         var standardUserHash = BCrypt.Net.BCrypt.HashPassword("123456");

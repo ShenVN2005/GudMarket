@@ -75,7 +75,15 @@ export const apiClient = {
     return request<Product[]>(`/products${qs ? `?${qs}` : ''}`);
   },
 
-  createProduct(data: { title: string; description: string; price: number; imageUrls: string[] }) {
+  createProduct(data: {
+    title: string;
+    description: string;
+    price: number;
+    location?: string;
+    imageUrls: string[];
+    category?: string;
+    condition?: string;
+  }) {
     return request<Product>('/products', {
       method: 'POST',
       body: JSON.stringify(data),

@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS Products (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE Products ADD COLUMN IF NOT EXISTS location VARCHAR(128) NOT NULL DEFAULT 'Toàn quốc';
+ALTER TABLE Products ADD COLUMN IF NOT EXISTS category VARCHAR(64) NOT NULL DEFAULT 'tech';
+ALTER TABLE Products ADD COLUMN IF NOT EXISTS condition VARCHAR(64) NOT NULL DEFAULT 'good';
 CREATE INDEX IF NOT EXISTS idx_products_status ON Products(status, created_at DESC);
 
 -- 3. ORDERS (State machine, Vận đơn & Tranh chấp 1-1)
@@ -129,10 +131,13 @@ VALUES
     ('c0000000-0000-0000-0000-000000000003', 'tranminh@gmail.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Trần Minh', 'USER', 5000000, 0)
 ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role;
 
-INSERT INTO Products (id, seller_id, title, description, price, image_urls, status)
+INSERT INTO Products (id, seller_id, title, description, price, location, category, condition, image_urls, status)
 VALUES
-    ('d0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000003', 'MacBook Air M1 2020 (8GB/256GB) Chính Hãng', 'Đẹp 98% • Pin 91% • Đầy đủ hộp và sạc zin theo máy.', 11500000, '["https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE'),
-    ('d0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000003', 'Sofa Văng Nỉ Xanh Rêu 1m8 Khung Gỗ Sồi', 'Dùng 8 tháng • Còn mới • Khung gỗ sồi chắc chắn.', 2450000, '["https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE'),
-    ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000002', 'Máy ảnh Sony A6400 + Lens Kit 16-50mm', '6.000 shot • Hoạt động hoàn hảo • Đà Nẵng.', 14200000, '["https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE')
-ON CONFLICT (id) DO NOTHING;
+    ('d0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000003', 'MacBook Air M1 2020 (8GB/256GB) Chính Hãng', 'Đẹp 98% • Pin 91% • Đầy đủ hộp và sạc zin theo máy.', 11500000, 'Hà Nội', 'tech', 'like_new', '["https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE'),
+    ('d0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000003', 'Sofa Văng Nỉ Xanh Rêu 1m8 Khung Gỗ Sồi', 'Dùng 8 tháng • Còn mới • Khung gỗ sồi chắc chắn.', 2450000, 'TP. Hồ Chí Minh', 'furniture', 'good', '["https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE'),
+    ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000002', 'Máy ảnh Sony A6400 + Lens Kit 16-50mm', '6.000 shot • Hoạt động hoàn hảo • Đà Nẵng.', 14200000, 'Đà Nẵng', 'camera', 'like_new', '["https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=600&q=80"]'::jsonb, 'AVAILABLE')
+ON CONFLICT (id) DO UPDATE SET
+    category = EXCLUDED.category,
+    condition = EXCLUDED.condition,
+    location = EXCLUDED.location;
 

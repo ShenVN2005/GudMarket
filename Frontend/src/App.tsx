@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { Product, Order, User, ProductStatus, WalletTransaction, WithdrawRequest } from './api/types';
 import { formatCurrency, ORDER_STATUS_LABELS } from './api/types';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
@@ -23,6 +23,9 @@ export function App() {
   const [disputeModalOrder, setDisputeModalOrder] = useState<Order | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
+  const [selectedLocation, setSelectedLocation] = useState('all');
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(['like_new', 'good']);
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
 
   // Modals
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -107,11 +110,54 @@ export function App() {
     };
   }, []);
 
-  const filteredProducts = products.filter((p) => {
-    if (!searchTerm) return true;
-    const q = searchTerm.toLowerCase();
-    return p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
-  });
+  const availableProducts = useMemo(
+    () => products.filter((p) => p.status === 'AVAILABLE'),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      // 1. Status: only available on catalog
+      if (p.status !== 'AVAILABLE') return false;
+
+      // 2. Search query
+      if (searchTerm.trim()) {
+        const q = searchTerm.trim().toLowerCase();
+        const matches = p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+        if (!matches) return false;
+      }
+
+      // 3. Category
+      if (activeCategory !== 'all') {
+        const prodCat = p.category || 'tech';
+        if (prodCat !== activeCategory) return false;
+      }
+
+      // 4. Location
+      if (selectedLocation !== 'all') {
+        const locMap: Record<string, string> = {
+          hn: 'Hà Nội',
+          hcm: 'Hồ Chí Minh',
+          dn: 'Đà Nẵng',
+        };
+        const target = locMap[selectedLocation] || selectedLocation;
+        const prodLoc = p.sellerLocation || '';
+        if (!prodLoc.toLowerCase().includes(target.toLowerCase())) return false;
+      }
+
+      // 5. Condition
+      if (selectedConditions.length > 0) {
+        const prodCond = p.condition || 'good';
+        if (!selectedConditions.includes(prodCond)) return false;
+      }
+
+      return true;
+    }).sort((a, b) => {
+      if (sortBy === 'price_asc') return a.price - b.price;
+      if (sortBy === 'price_desc') return b.price - a.price;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+  }, [products, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
 
   const openProductDetail = (p: Product) => {
     setSelectedProduct(p);
@@ -394,6 +440,8 @@ export function App() {
     description: string;
     price: number;
     location: string;
+    category: string;
+    condition: string;
     imageUrls: string[];
   }) => {
     try {
@@ -656,14 +704,18 @@ export function App() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 px-3 mb-2">Danh mục</p>
                 <ul className="space-y-0.5">
                   {[
-                    { id: 'all', name: 'Tất cả mặt hàng', count: products.length },
-                    { id: 'tech', name: 'Đồ điện tử & Công nghệ', count: 42 },
-                    { id: 'furniture', name: 'Nội thất & Bàn ghế', count: 35 },
-                    { id: 'kitchen', name: 'Đồ gia dụng & Nhà bếp', count: 24 },
-                    { id: 'fashion', name: 'Thời trang & Phụ kiện', count: 18 },
-                    { id: 'camera', name: 'Máy ảnh & Sưu tầm', count: 9 },
+                    { id: 'all', name: 'Tất cả mặt hàng' },
+                    { id: 'tech', name: 'Đồ điện tử & Công nghệ' },
+                    { id: 'furniture', name: 'Nội thất & Bàn ghế' },
+                    { id: 'kitchen', name: 'Đồ gia dụng & Nhà bếp' },
+                    { id: 'fashion', name: 'Thời trang & Phụ kiện' },
+                    { id: 'camera', name: 'Máy ảnh & Sưu tầm' },
                   ].map((cat) => {
                     const active = activeCategory === cat.id;
+                    const count =
+                      cat.id === 'all'
+                        ? availableProducts.length
+                        : availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
                     return (
                       <li key={cat.id}>
                         <button
@@ -677,7 +729,7 @@ export function App() {
                         >
                           <span>{cat.name}</span>
                           <span className={`text-xs tabular-nums ${active ? 'text-zinc-400' : 'text-zinc-400'}`}>
-                            {cat.count}
+                            {count}
                           </span>
                         </button>
                       </li>
@@ -692,7 +744,8 @@ export function App() {
                 </label>
                 <select
                   id="location-filter"
-                  defaultValue="all"
+                  value={selectedLocation}
+                  onChange={(e) => setSelectedLocation(e.target.value)}
                   className="w-full h-9 bg-white border border-zinc-200/80 hover:border-zinc-300 rounded-lg px-3 text-sm font-medium text-zinc-800 focus:border-zinc-900 cursor-pointer transition-colors"
                 >
                   <option value="all">Toàn quốc</option>
@@ -707,11 +760,33 @@ export function App() {
                   <legend className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Tình trạng</legend>
                   <div className="space-y-1.5">
                     <label className="min-h-[32px] flex items-center gap-2.5 text-sm text-zinc-600 hover:text-zinc-900 cursor-pointer select-none">
-                      <input type="checkbox" defaultChecked className="w-4 h-4 rounded border-zinc-300" />
+                      <input
+                        type="checkbox"
+                        checked={selectedConditions.includes('like_new')}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedConditions((prev) => [...prev, 'like_new']);
+                          } else {
+                            setSelectedConditions((prev) => prev.filter((c) => c !== 'like_new'));
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-zinc-300"
+                      />
                       <span>Còn như mới (95% – 99%)</span>
                     </label>
                     <label className="min-h-[32px] flex items-center gap-2.5 text-sm text-zinc-600 hover:text-zinc-900 cursor-pointer select-none">
-                      <input type="checkbox" defaultChecked className="w-4 h-4 rounded border-zinc-300" />
+                      <input
+                        type="checkbox"
+                        checked={selectedConditions.includes('good')}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedConditions((prev) => [...prev, 'good']);
+                          } else {
+                            setSelectedConditions((prev) => prev.filter((c) => c !== 'good'));
+                          }
+                        }}
+                        className="w-4 h-4 rounded border-zinc-300"
+                      />
                       <span>Đang dùng tốt, trầy nhẹ</span>
                     </label>
                   </div>
@@ -721,8 +796,8 @@ export function App() {
 
             {/* PRODUCT LISTING SECTION */}
             <section className="order-1 lg:order-2 lg:col-span-9 space-y-4">
-              {/* Active Escrow Banner (State C Widget from template) */}
-              {activeOrder && (
+              {/* Active Escrow Banner (Only shown when user is logged in and has an ongoing order) */}
+              {currentUser && activeOrder && (
                 <div className="bg-white border border-zinc-200/80 border-l-4 border-l-emerald-600 rounded-xl p-4 shadow-xs text-zinc-900 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
@@ -745,9 +820,13 @@ export function App() {
                       <span className="text-[11px] font-medium text-zinc-500">
                         {activeOrder.status === 'DELIVERED' ? 'Thời gian kiểm tra hàng 48h' : 'Thời gian để người bán gửi hàng'}
                       </span>
-                      <span className="text-base font-semibold text-zinc-900 tabular-nums">
-                        {activeOrder.deadlineAt ? new Date(activeOrder.deadlineAt).toLocaleString('vi-VN') : 'Đang xử lý'}
-                      </span>
+                      <div className="text-base font-semibold text-zinc-900 tabular-nums">
+                        {activeOrder.deadlineAt ? (
+                          <CountdownTimer deadlineAt={activeOrder.deadlineAt} />
+                        ) : (
+                          'Đang xử lý'
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -783,7 +862,12 @@ export function App() {
                 <h1 className="text-xl font-semibold text-zinc-900 tracking-tight">Tin đăng mới nhất</h1>
                 <div className="flex items-center gap-2 text-xs">
                   <label htmlFor="sort-by" className="text-zinc-500 font-medium">Sắp xếp:</label>
-                  <select id="sort-by" defaultValue="newest" className="h-8 bg-white border border-zinc-200/80 hover:border-zinc-300 rounded-lg px-2.5 text-xs font-medium text-zinc-800 cursor-pointer transition-colors">
+                  <select
+                    id="sort-by"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
+                    className="h-8 bg-white border border-zinc-200/80 hover:border-zinc-300 rounded-lg px-2.5 text-xs font-medium text-zinc-800 cursor-pointer transition-colors"
+                  >
                     <option value="newest">Mới đăng gần nhất</option>
                     <option value="price_asc">Giá thấp đến cao</option>
                     <option value="price_desc">Giá cao đến thấp</option>

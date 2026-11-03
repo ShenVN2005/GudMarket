@@ -10,7 +10,9 @@ public record CreateProductRequest(
     string Description,
     long Price,
     string? Location,
-    List<string>? ImageUrls
+    List<string>? ImageUrls,
+    string? Category = "tech",
+    string? Condition = "good"
 );
 
 public record UpdateProductStatusRequest(string Status);
@@ -26,7 +28,9 @@ public record ProductDto(
     string[] ImageUrls,
     string Status,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    string Category = "tech",
+    string Condition = "good"
 );
 
 public static class ProductEndpoints
@@ -35,10 +39,12 @@ public static class ProductEndpoints
     {
         var group = app.MapGroup("/api/products").WithTags("Products");
 
-        // 1. Get products list with search & status filters
+        // 1. Get products list with search, status, category & location filters
         group.MapGet("/", async (
             string? search,
             string? status,
+            string? category,
+            string? location,
             IDbConnection db) =>
         {
             var sql = @"
@@ -53,21 +59,29 @@ public static class ProductEndpoints
                     p.image_urls::text AS ImageUrlsJson,
                     p.status,
                     p.created_at AS CreatedAt,
-                    p.updated_at AS UpdatedAt
+                    p.updated_at AS UpdatedAt,
+                    COALESCE(p.category, 'tech') AS Category,
+                    COALESCE(p.condition, 'good') AS Condition
                 FROM Products p
                 JOIN Users u ON p.seller_id = u.id
                 WHERE (@Status IS NULL OR @Status = 'all' OR p.status = @Status)
                   AND (@Search IS NULL OR p.title ILIKE @SearchPattern OR p.description ILIKE @SearchPattern)
+                  AND (@Category IS NULL OR @Category = 'all' OR p.category = @Category)
+                  AND (@Location IS NULL OR @Location = 'all' OR p.location ILIKE @LocationPattern)
                 ORDER BY p.created_at DESC";
 
             var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+            var locationPattern = string.IsNullOrWhiteSpace(location) || location == "all" ? null : $"%{location.Trim()}%";
             var filterStatus = string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status;
 
             var rows = await db.QueryAsync<dynamic>(sql, new
             {
                 Status = filterStatus,
                 Search = search,
-                SearchPattern = searchPattern
+                SearchPattern = searchPattern,
+                Category = category,
+                Location = location,
+                LocationPattern = locationPattern
             });
 
             var result = rows.Select(r => new ProductDto(
@@ -83,7 +97,9 @@ public static class ProductEndpoints
                     : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
                 (string)r.status,
                 (DateTime)r.createdat,
-                (DateTime)r.updatedat
+                (DateTime)r.updatedat,
+                r.category != null ? (string)r.category : "tech",
+                r.condition != null ? (string)r.condition : "good"
             ));
 
             return Results.Ok(result);
@@ -104,7 +120,9 @@ public static class ProductEndpoints
                     p.image_urls::text AS ImageUrlsJson,
                     p.status,
                     p.created_at AS CreatedAt,
-                    p.updated_at AS UpdatedAt
+                    p.updated_at AS UpdatedAt,
+                    COALESCE(p.category, 'tech') AS Category,
+                    COALESCE(p.condition, 'good') AS Condition
                 FROM Products p
                 JOIN Users u ON p.seller_id = u.id
                 WHERE p.id = @Id";
@@ -125,7 +143,9 @@ public static class ProductEndpoints
                     : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
                 (string)r.status,
                 (DateTime)r.createdat,
-                (DateTime)r.updatedat
+                (DateTime)r.updatedat,
+                r.category != null ? (string)r.category : "tech",
+                r.condition != null ? (string)r.condition : "good"
             );
 
             return Results.Ok(product);
@@ -153,11 +173,13 @@ public static class ProductEndpoints
             var productId = Guid.NewGuid();
             var now = DateTime.UtcNow;
             var location = string.IsNullOrWhiteSpace(req.Location) ? "Toàn quốc" : req.Location.Trim();
+            var category = string.IsNullOrWhiteSpace(req.Category) ? "tech" : req.Category.Trim();
+            var condition = string.IsNullOrWhiteSpace(req.Condition) ? "good" : req.Condition.Trim();
             var imagesJson = JsonSerializer.Serialize(req.ImageUrls ?? new List<string>());
 
             await db.ExecuteAsync(@"
-                INSERT INTO Products (id, seller_id, title, description, price, location, image_urls, status, created_at, updated_at)
-                VALUES (@Id, @SellerId, @Title, @Description, @Price, @Location, @ImagesJson::jsonb, @Status, @Now, @Now)",
+                INSERT INTO Products (id, seller_id, title, description, price, location, category, condition, image_urls, status, created_at, updated_at)
+                VALUES (@Id, @SellerId, @Title, @Description, @Price, @Location, @Category, @Condition, @ImagesJson::jsonb, @Status, @Now, @Now)",
                 new
                 {
                     Id = productId,
@@ -166,6 +188,8 @@ public static class ProductEndpoints
                     Description = req.Description?.Trim() ?? "",
                     req.Price,
                     Location = location,
+                    Category = category,
+                    Condition = condition,
                     ImagesJson = imagesJson,
                     Status = initialStatus,
                     Now = now
@@ -184,7 +208,9 @@ public static class ProductEndpoints
                 req.ImageUrls?.ToArray() ?? Array.Empty<string>(),
                 initialStatus,
                 now,
-                now
+                now,
+                category,
+                condition
             );
 
             return Results.Created($"/api/products/{productId}", createdProduct);

@@ -9,6 +9,8 @@ interface CreateListingModalProps {
     description: string;
     price: number;
     location: string;
+    category: string;
+    condition: string;
     imageUrls: string[];
   }) => void;
 }
@@ -21,6 +23,8 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [location, setLocation] = useState('Hà Nội');
+  const [category, setCategory] = useState('tech');
+  const [condition, setCondition] = useState('good');
   const [description, setDescription] = useState('');
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [imageUrl, setImageUrl] = useState('');
@@ -92,6 +96,8 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
       description: description.trim(),
       price: numPrice,
       location,
+      category,
+      condition,
       imageUrls: finalImages,
     });
 
@@ -155,6 +161,34 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
                 <option value="Đà Nẵng">Đà Nẵng</option>
                 <option value="Cần Thơ">Cần Thơ</option>
                 <option value="Toàn quốc">Toàn quốc</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Danh mục *</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full h-10 bg-zinc-50 border border-zinc-200 rounded-xl px-3 text-sm focus:bg-white focus:border-zinc-900 focus:outline-none cursor-pointer"
+              >
+                <option value="tech">Đồ điện tử & Công nghệ</option>
+                <option value="furniture">Nội thất & Bàn ghế</option>
+                <option value="kitchen">Đồ gia dụng & Nhà bếp</option>
+                <option value="fashion">Thời trang & Phụ kiện</option>
+                <option value="camera">Máy ảnh & Sưu tầm</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Tình trạng *</label>
+              <select
+                value={condition}
+                onChange={(e) => setCondition(e.target.value)}
+                className="w-full h-10 bg-zinc-50 border border-zinc-200 rounded-xl px-3 text-sm focus:bg-white focus:border-zinc-900 focus:outline-none cursor-pointer"
+              >
+                <option value="like_new">Còn như mới (95% – 99%)</option>
+                <option value="good">Đang dùng tốt, trầy nhẹ</option>
               </select>
             </div>
           </div>

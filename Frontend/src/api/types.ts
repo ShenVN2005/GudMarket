@@ -30,6 +30,8 @@ export interface Product {
   price: number;          // >= 2000 VND
   imageUrls: string[];
   status: ProductStatus;
+  category?: string;
+  condition?: string;
   createdAt: string;
   updatedAt: string;
 }
