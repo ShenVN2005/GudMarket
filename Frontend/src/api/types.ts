@@ -74,6 +74,9 @@ export interface Order {
   resolvedBy?: string | null;
   deliveredAt?: string | null;
   completedAt?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  shippingAddress?: string | null;
   createdAt: string;
   updatedAt: string;
 }

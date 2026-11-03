@@ -5,7 +5,12 @@ using Dapper;
 
 namespace Backend.Features.Orders;
 
-public record CreateOrderRequest(string? ProductId);
+public record CreateOrderRequest(
+    string? ProductId,
+    string? RecipientName = null,
+    string? RecipientPhone = null,
+    string? ShippingAddress = null
+);
 public record ShippingCodeRequest(string TrackingCode);
 
 public record OrderDto(
@@ -34,7 +39,10 @@ public record OrderDto(
     DateTime? DeliveredAt,
     DateTime? CompletedAt,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    string? RecipientName = null,
+    string? RecipientPhone = null,
+    string? ShippingAddress = null
 );
 
 public static class OrderEndpoints
@@ -76,7 +84,8 @@ public static class OrderEndpoints
                 )
                 INSERT INTO Orders (
                     product_id, buyer_id, seller_id, amount,
-                    platform_fee, seller_net_amount, status, deadline_at
+                    platform_fee, seller_net_amount, status, deadline_at,
+                    recipient_name, recipient_phone, shipping_address
                 )
                 SELECT
                     id,
@@ -86,14 +95,20 @@ public static class OrderEndpoints
                     (price * 500) / 10000, -- 5% sàn giữ tiền
                     price - ((price * 500) / 10000),
                     'PENDING_PAYMENT',
-                    NOW() + INTERVAL '15 minutes'
+                    NOW() + INTERVAL '15 minutes',
+                    @RecipientName,
+                    @RecipientPhone,
+                    @ShippingAddress
                 FROM reserved_prod
                 RETURNING id, order_code;";
 
             var created = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new
             {
                 ProductId = prodGuid,
-                BuyerId = buyerId
+                BuyerId = buyerId,
+                RecipientName = string.IsNullOrWhiteSpace(req.RecipientName) ? null : req.RecipientName.Trim(),
+                RecipientPhone = string.IsNullOrWhiteSpace(req.RecipientPhone) ? null : req.RecipientPhone.Trim(),
+                ShippingAddress = string.IsNullOrWhiteSpace(req.ShippingAddress) ? null : req.ShippingAddress.Trim()
             });
 
             if (created == null)
@@ -143,7 +158,10 @@ public static class OrderEndpoints
                     o.delivered_at AS DeliveredAt,
                     o.completed_at AS CompletedAt,
                     o.created_at AS CreatedAt,
-                    o.updated_at AS UpdatedAt
+                    o.updated_at AS UpdatedAt,
+                    o.recipient_name AS RecipientName,
+                    o.recipient_phone AS RecipientPhone,
+                    o.shipping_address AS ShippingAddress
                 FROM Orders o
                 JOIN Products p ON o.product_id = p.id
                 JOIN Users u_seller ON o.seller_id = u_seller.id
@@ -196,7 +214,10 @@ public static class OrderEndpoints
                     r.deliveredat != null ? (DateTime?)r.deliveredat : null,
                     r.completedat != null ? (DateTime?)r.completedat : null,
                     (DateTime)r.createdat,
-                    (DateTime)r.updatedat
+                    (DateTime)r.updatedat,
+                    r.recipientname != null ? (string?)r.recipientname : null,
+                    r.recipientphone != null ? (string?)r.recipientphone : null,
+                    r.shippingaddress != null ? (string?)r.shippingaddress : null
                 );
             });
 

@@ -94,10 +94,13 @@ export const apiClient = {
     return request<Order[]>('/orders');
   },
 
-  createOrder(productId: string) {
-    return request<Order>('/orders', {
+  createOrder(
+    productId: string,
+    shippingInfo?: { recipientName?: string; recipientPhone?: string; shippingAddress?: string }
+  ) {
+    return request<{ id: string; orderCode: number; message: string }>('/orders', {
       method: 'POST',
-      body: JSON.stringify({ productId }),
+      body: JSON.stringify({ productId, ...shippingInfo }),
     });
   },
 
@@ -117,7 +120,7 @@ export const apiClient = {
   },
 
   payWithWallet(orderId: string) {
-    return request<Order>(`/orders/${orderId}/pay-with-wallet`, {
+    return request<{ message: string }>(`/orders/${orderId}/pay-with-wallet`, {
       method: 'POST',
     });
   },

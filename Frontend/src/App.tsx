@@ -5,6 +5,7 @@ import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { AuthModal } from './components/AuthModal';
 import { CreateListingModal } from './components/CreateListingModal';
 import { DisputeModal } from './components/DisputeModal';
+import { CountdownTimer } from './components/CountdownTimer';
 import { UserMenuDropdown } from './components/UserMenuDropdown';
 import { MyListingsView } from './pages/MyListingsView';
 import { OrdersView } from './pages/OrdersView';
@@ -30,6 +31,13 @@ export function App() {
   const [modalView, setModalView] = useState<'NONE' | 'STATE_A' | 'STATE_B' | 'STATE_C'>('NONE');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
+  // Checkout inputs & Payment state
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'VIETQR' | 'WALLET'>('VIETQR');
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
   // Active transaction tracker banner
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
@@ -107,45 +115,101 @@ export function App() {
 
   const openProductDetail = (p: Product) => {
     setSelectedProduct(p);
+    if (currentUser) {
+      if (!recipientName) setRecipientName(currentUser.fullName || '');
+      if (!recipientPhone) setRecipientPhone('0901 234 567');
+      if (!shippingAddress) setShippingAddress('Số 1 Đại Cồ Việt, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội');
+    }
+    setPaymentMethod('VIETQR');
     setModalView('STATE_A');
   };
+
+  // Auto-polling payOS payment status every 3s while in STATE_B
+  useEffect(() => {
+    if (modalView !== 'STATE_B' || !activeOrder?.id) return;
+
+    const intervalId = setInterval(async () => {
+      try {
+        const synced = await apiClient.syncPayment(activeOrder.id);
+        if (synced && (synced.status === 'ESCROW_HOLDING' || synced.status === 'COMPLETED')) {
+          setActiveOrder(synced);
+          setTrackNode(1);
+          setModalView('STATE_C');
+          await loadUserData();
+        }
+      } catch {
+        // Polling error ignored
+      }
+    }, 3000);
+
+    return () => clearInterval(intervalId);
+  }, [modalView, activeOrder?.id]);
 
   const handleConfirmOrder = async () => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
       return;
     }
-    if (selectedProduct) {
-      try {
-        const created = await apiClient.createOrder(selectedProduct.id);
-        const newOrder: Order = {
-          id: created.id,
-          orderCode: created.orderCode,
-          productId: selectedProduct.id,
-          productTitle: selectedProduct.title,
-          productImageUrl: selectedProduct.imageUrls[0],
-          buyerId: currentUser.id,
-          sellerId: selectedProduct.sellerId,
-          sellerName: selectedProduct.sellerName,
-          amount: selectedProduct.price,
-          platformFee: Math.floor((selectedProduct.price * 5) / 100),
-          sellerNetAmount: selectedProduct.price - Math.floor((selectedProduct.price * 5) / 100),
-          status: 'PENDING_PAYMENT',
-          deadlineAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
+    if (!selectedProduct) return;
+
+    if (!recipientName.trim() || !recipientPhone.trim() || !shippingAddress.trim()) {
+      alert('Vui lòng nhập đầy đủ thông tin nhận hàng (Họ tên, SĐT, Địa chỉ)!');
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      const created = await apiClient.createOrder(selectedProduct.id, {
+        recipientName: recipientName.trim(),
+        recipientPhone: recipientPhone.trim(),
+        shippingAddress: shippingAddress.trim(),
+      });
+
+      const newOrder: Order = {
+        id: created.id,
+        orderCode: created.orderCode,
+        productId: selectedProduct.id,
+        productTitle: selectedProduct.title,
+        productImageUrl: selectedProduct.imageUrls[0],
+        buyerId: currentUser.id,
+        sellerId: selectedProduct.sellerId,
+        sellerName: selectedProduct.sellerName,
+        recipientName: recipientName.trim(),
+        recipientPhone: recipientPhone.trim(),
+        shippingAddress: shippingAddress.trim(),
+        amount: selectedProduct.price,
+        platformFee: Math.floor((selectedProduct.price * 5) / 100),
+        sellerNetAmount: selectedProduct.price - Math.floor((selectedProduct.price * 5) / 100),
+        status: 'PENDING_PAYMENT',
+        deadlineAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (paymentMethod === 'WALLET') {
+        // Pay immediately using internal wallet balance (atomic CTE)
+        await apiClient.payWithWallet(created.id);
+        newOrder.status = 'ESCROW_HOLDING';
+        newOrder.deadlineAt = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
         setActiveOrder(newOrder);
         setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-
+        setTrackNode(1);
+        setModalView('STATE_C');
+        await loadUserData();
+      } else {
+        // VietQR flow
+        setActiveOrder(newOrder);
+        setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
         const link = await apiClient.createPaymentLink(created.id);
         if (link) {
           setLivePaymentInfo(link);
         }
         setModalView('STATE_B');
-      } catch (err: unknown) {
-        alert(err instanceof Error ? err.message : 'Không thể tạo đơn hàng');
       }
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể thực hiện đơn hàng');
+    } finally {
+      setIsProcessingPayment(false);
     }
   };
 
@@ -902,16 +966,49 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Recipient placeholder */}
-                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3.5 text-xs space-y-1">
+                  {/* Recipient Information Form */}
+                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold uppercase tracking-wider text-zinc-400 text-[11px]">Thông tin nhận hàng</span>
-                      <span className="font-medium text-emerald-700">Miễn phí vận chuyển</span>
+                      <span className="font-semibold uppercase tracking-wider text-zinc-400 text-[11px]">
+                        Thông tin nhận hàng
+                      </span>
+                      <span className="font-medium text-emerald-700 text-xs">Miễn phí vận chuyển</span>
                     </div>
-                    <p className="text-sm font-medium text-zinc-900">
-                      {currentUser?.fullName || 'Nguyễn Văn A'} · 0901 234 567
-                    </p>
-                    <p className="text-zinc-500">Số 1 Đại Cồ Việt, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Họ tên người nhận *</label>
+                        <input
+                          type="text"
+                          required
+                          value={recipientName}
+                          onChange={(e) => setRecipientName(e.target.value)}
+                          placeholder="Họ và tên người nhận"
+                          className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Số điện thoại *</label>
+                        <input
+                          type="tel"
+                          required
+                          value={recipientPhone}
+                          onChange={(e) => setRecipientPhone(e.target.value)}
+                          placeholder="0901234567"
+                          className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800 tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Địa chỉ giao hàng chi tiết *</label>
+                      <input
+                        type="text"
+                        required
+                        value={shippingAddress}
+                        onChange={(e) => setShippingAddress(e.target.value)}
+                        placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành..."
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
+                      />
+                    </div>
                   </div>
 
                   {/* 48h Safe Timeline */}
@@ -944,8 +1041,18 @@ export function App() {
                   <fieldset>
                     <legend className="text-xs font-semibold text-zinc-900 mb-2">Phương thức thanh toán</legend>
                     <div className="space-y-2">
-                      <label className="flex items-start gap-3 p-3.5 rounded-xl border-2 border-zinc-900 bg-zinc-50/60 cursor-pointer">
-                        <input type="radio" name="payment_method" defaultChecked className="mt-0.5 w-4 h-4" />
+                      <label
+                        className={`flex items-start gap-3 p-3.5 rounded-xl border-2 transition-colors cursor-pointer ${
+                          paymentMethod === 'VIETQR' ? 'border-zinc-900 bg-zinc-50/60' : 'border-zinc-200/80 bg-white hover:border-zinc-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="payment_method"
+                          checked={paymentMethod === 'VIETQR'}
+                          onChange={() => setPaymentMethod('VIETQR')}
+                          className="mt-0.5 w-4 h-4 text-zinc-900"
+                        />
                         <span className="text-sm flex-1">
                           <span className="flex items-center justify-between gap-2">
                             <strong className="font-medium text-zinc-900 text-xs sm:text-sm">Chuyển khoản nhanh qua mã VietQR</strong>
@@ -954,20 +1061,49 @@ export function App() {
                           <span className="block text-xs text-zinc-500 mt-0.5">Quét mã bằng ứng dụng ngân hàng bất kỳ, tự động xác nhận tức thì</span>
                         </span>
                       </label>
-                      <label className="flex items-start gap-3 p-3.5 rounded-xl border border-zinc-200/80 bg-zinc-100/60 cursor-not-allowed">
-                        <input type="radio" name="payment_method" disabled className="mt-0.5 w-4 h-4" />
-                        <span className="text-sm flex-1">
-                          <span className="flex items-center justify-between gap-2">
-                            <strong className="font-medium text-zinc-500 text-xs sm:text-sm">Số dư ví GudMarket</strong>
-                            <span className="text-xs font-semibold text-zinc-600 tabular-nums">
-                              {currentUser ? formatCurrency(currentUser.balance) : '0 đ'}
+
+                      {(() => {
+                        const hasEnoughBalance = (currentUser?.balance || 0) >= selectedProduct.price;
+                        return (
+                          <label
+                            className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors ${
+                              !hasEnoughBalance
+                                ? 'border-zinc-200/80 bg-zinc-100/60 opacity-70 cursor-not-allowed'
+                                : paymentMethod === 'WALLET'
+                                ? 'border-2 border-emerald-700 bg-emerald-50/40 cursor-pointer'
+                                : 'border-zinc-200/80 bg-white hover:border-zinc-300 cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="payment_method"
+                              disabled={!hasEnoughBalance}
+                              checked={paymentMethod === 'WALLET'}
+                              onChange={() => hasEnoughBalance && setPaymentMethod('WALLET')}
+                              className="mt-0.5 w-4 h-4 text-emerald-700"
+                            />
+                            <span className="text-sm flex-1">
+                              <span className="flex items-center justify-between gap-2">
+                                <strong className={`font-medium text-xs sm:text-sm ${hasEnoughBalance ? 'text-zinc-900' : 'text-zinc-500'}`}>
+                                  Số dư ví GudMarket
+                                </strong>
+                                <span className="text-xs font-semibold text-zinc-700 tabular-nums">
+                                  {currentUser ? formatCurrency(currentUser.balance) : '0 đ'}
+                                </span>
+                              </span>
+                              {hasEnoughBalance ? (
+                                <span className="block text-xs text-emerald-700 mt-0.5 font-medium">
+                                  Đủ số dư. Tiền sẽ được trừ vào ví và giữ hộ an toàn trên sàn.
+                                </span>
+                              ) : (
+                                <span className="block text-xs font-medium text-amber-800 mt-0.5 tabular-nums">
+                                  Không đủ số dư ví ({formatCurrency(currentUser?.balance || 0)} &lt; {formatCurrency(selectedProduct.price)}). Vui lòng chọn VietQR.
+                                </span>
+                              )}
                             </span>
-                          </span>
-                          <span className="block text-xs font-medium text-amber-800 mt-1 tabular-nums">
-                            Không đủ số dư ví. Vui lòng chọn chuyển khoản VietQR.
-                          </span>
-                        </span>
-                      </label>
+                          </label>
+                        );
+                      })()}
                     </div>
                   </fieldset>
                 </div>
@@ -979,10 +1115,15 @@ export function App() {
                   </div>
                   <button
                     type="button"
+                    disabled={isProcessingPayment}
                     onClick={handleConfirmOrder}
-                    className="w-full h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer"
+                    className="w-full h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    Tạo mã VietQR thanh toán
+                    {isProcessingPayment
+                      ? 'Đang xử lý...'
+                      : paymentMethod === 'WALLET'
+                      ? 'Thanh toán ngay bằng Số dư ví'
+                      : 'Tạo mã VietQR thanh toán'}
                   </button>
                 </div>
               </section>
@@ -997,9 +1138,10 @@ export function App() {
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Đang giữ sản phẩm cho bạn</p>
                       <p className="text-xs text-zinc-600 mt-0.5">Mã thanh toán tự động hết hạn sau</p>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200/80 text-base font-bold text-zinc-900 tabular-nums shadow-2xs">
-                      14:52
-                    </span>
+                    <CountdownTimer
+                      deadlineAt={activeOrder.deadlineAt}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200/80 text-base font-bold text-zinc-900 tabular-nums shadow-2xs"
+                    />
                   </div>
 
                   <div className="flex flex-col items-center gap-2">
@@ -1135,7 +1277,10 @@ export function App() {
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Thời gian để người bán gửi hàng</p>
                       <p className="text-xs text-zinc-500 mt-1">Nếu sau 72 giờ người bán chưa gửi hàng, GudMarket hoàn lại 100% tiền cho bạn</p>
                     </div>
-                    <span className="text-xl font-bold text-zinc-900 tabular-nums flex-shrink-0">71:58:42</span>
+                    <CountdownTimer
+                      deadlineAt={activeOrder.deadlineAt}
+                      className="text-xl font-bold text-zinc-900 tabular-nums flex-shrink-0"
+                    />
                   </div>
                 </div>
 
@@ -1145,14 +1290,17 @@ export function App() {
                     onClick={() => setModalView('NONE')}
                     className="h-11 px-4 text-sm font-medium text-zinc-700 bg-white border border-zinc-200/80 hover:bg-zinc-100 rounded-xl transition-colors cursor-pointer"
                   >
-                    Đóng & Xem ngoài trang
+                    Đóng &amp; Xem ngoài trang
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTrackNode(2)}
+                    onClick={() => {
+                      setModalView('NONE');
+                      setCurrentView('ORDERS');
+                    }}
                     className="h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer"
                   >
-                    Xem thử: Chuyển tiền cho người bán
+                    Xem trong mục Đơn hàng
                   </button>
                 </div>
               </section>

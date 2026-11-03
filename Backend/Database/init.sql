@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS Orders (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_active_product ON Orders(product_id)
 WHERE status NOT IN ('CANCELLED', 'EXPIRED', 'CLOSED_REFUNDED');
 
+ALTER TABLE Orders ADD COLUMN IF NOT EXISTS recipient_name VARCHAR(255);
+ALTER TABLE Orders ADD COLUMN IF NOT EXISTS recipient_phone VARCHAR(64);
+ALTER TABLE Orders ADD COLUMN IF NOT EXISTS shipping_address TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_orders_cron_deadline ON Orders(status, deadline_at) WHERE deadline_at IS NOT NULL;
 
 -- 4. WITHDRAW REQUESTS (Yêu cầu rút tiền ngân hàng)
