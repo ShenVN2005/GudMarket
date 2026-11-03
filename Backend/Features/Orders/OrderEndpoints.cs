@@ -12,6 +12,7 @@ public record CreateOrderRequest(
     string? ShippingAddress = null
 );
 public record ShippingCodeRequest(string TrackingCode);
+public record MarkDeliveredRequest(List<string>? EvidenceUrls = null);
 
 public record OrderDto(
     Guid Id,
@@ -313,24 +314,68 @@ public static class OrderEndpoints
         group.MapPost("/{id:guid}/shipping-code", handleShippingCode);
         group.MapPost("/{id:guid}/ship", handleShippingCode);
 
-        // 5. Shipper / System marks item as Delivered (Starts 48h Inspection Timer)
-        group.MapPost("/{id:guid}/confirm-delivered", async (Guid id, IDbConnection db) =>
+        // 5. Shipper / Buyer / Seller marks item as Delivered (Starts 48h Inspection Timer)
+        // If triggered by Seller, Proof of Delivery (POD) evidence image is required
+        group.MapPost("/{id:guid}/confirm-delivered", async (
+            Guid id,
+            MarkDeliveredRequest? req,
+            ClaimsPrincipal user,
+            IDbConnection db) =>
         {
-            var affected = await db.ExecuteAsync(@"
-                UPDATE Orders
-                SET status = 'DELIVERED',
-                    delivered_at = NOW(),
-                    deadline_at = NOW() + INTERVAL '48 hours', -- 48h kiểm tra hàng
-                    updated_at = NOW()
-                WHERE id = @Id
-                  AND status = 'SHIPPING'",
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            Guid? currentUserId = Guid.TryParse(userIdStr, out var parsedId) ? parsedId : null;
+
+            var order = await db.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT id, buyer_id, seller_id, status FROM Orders WHERE id = @Id",
                 new { Id = id }
             );
 
-            if (affected == 0)
+            if (order == null)
+                return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
+
+            if ((string)order.status != "SHIPPING")
                 return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái đang giao" });
 
-            return Results.Ok(new { message = "Đã cập nhật giao hàng thành công. Bắt đầu đếm ngược 48 giờ kiểm tra hàng." });
+            var isSeller = currentUserId.HasValue && (Guid)order.seller_id == currentUserId.Value;
+
+            // Seller MUST provide POD evidence URLs
+            if (isSeller && (req?.EvidenceUrls == null || req.EvidenceUrls.Count == 0))
+            {
+                return Results.BadRequest(new { message = "Người bán cần đính kèm ảnh bằng chứng phát hàng (POD / Tra cứu vận đơn) để xác nhận giao thành công" });
+            }
+
+            var evidenceJson = req?.EvidenceUrls != null && req.EvidenceUrls.Count > 0
+                ? JsonSerializer.Serialize(req.EvidenceUrls)
+                : null;
+
+            if (evidenceJson != null)
+            {
+                await db.ExecuteAsync(@"
+                    UPDATE Orders
+                    SET status = 'DELIVERED',
+                        delivered_at = NOW(),
+                        deadline_at = NOW() + INTERVAL '48 hours', -- 48h kiểm tra hàng
+                        seller_evidence_urls = @EvidenceJson::jsonb,
+                        updated_at = NOW()
+                    WHERE id = @Id",
+                    new { Id = id, EvidenceJson = evidenceJson }
+                );
+            }
+            else
+            {
+                await db.ExecuteAsync(@"
+                    UPDATE Orders
+                    SET status = 'DELIVERED',
+                        delivered_at = NOW(),
+                        deadline_at = NOW() + INTERVAL '48 hours',
+                        updated_at = NOW()
+                    WHERE id = @Id",
+                    new { Id = id }
+                );
+            }
+
+            var updated = await GetOrderDtoAsync(id, db);
+            return Results.Ok(updated);
         });
 
         // 6. Buyer Confirms Item Received & Releases Escrow to Seller (Atomic CTE)

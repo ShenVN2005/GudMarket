@@ -296,14 +296,14 @@ export function App() {
     }
   };
 
-  const handleMarkDelivered = async (orderId: string) => {
+  const handleMarkDelivered = async (orderId: string, evidenceUrls?: string[]) => {
     try {
-      await apiClient.markDelivered(orderId);
+      await apiClient.markDelivered(orderId, evidenceUrls);
       const refreshedOrders = await apiClient.getOrders();
       setOrders(refreshedOrders);
       const updated = refreshedOrders.find((o) => o.id === orderId);
       if (updated && activeOrder?.id === orderId) setActiveOrder(updated);
-      alert('Đã cập nhật kiện hàng đã đến nơi! Bắt đầu đếm ngược 48 giờ kiểm tra hàng.');
+      alert('Đã xác nhận kiện hàng phát tới nơi! Bắt đầu đếm ngược 48 giờ kiểm tra hàng.');
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái');
     }

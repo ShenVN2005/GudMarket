@@ -153,9 +153,10 @@ export const apiClient = {
     });
   },
 
-  markDelivered(orderId: string) {
-    return request<{ message: string }>(`/orders/${orderId}/confirm-delivered`, {
+  markDelivered(orderId: string, evidenceUrls?: string[]) {
+    return request<Order>(`/orders/${orderId}/confirm-delivered`, {
       method: 'POST',
+      body: JSON.stringify({ evidenceUrls: evidenceUrls || [] }),
     });
   },
 

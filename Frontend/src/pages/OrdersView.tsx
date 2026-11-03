@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Order, OrderStatus } from '../api/types';
 import { formatCurrency, ORDER_STATUS_LABELS } from '../api/types';
 import { CountdownTimer } from '../components/CountdownTimer';
+import { apiClient } from '../api/client';
 
 interface OrdersViewProps {
   orders: Order[];
@@ -14,7 +15,7 @@ interface OrdersViewProps {
   onSubmitReturnTracking?: (orderId: string, returnTrackingCode: string) => void;
   onConfirmReturnReceived?: (orderId: string) => void;
   onDisputeReturn?: (orderId: string) => void;
-  onMarkDelivered?: (orderId: string) => void;
+  onMarkDelivered?: (orderId: string, evidenceUrls?: string[]) => void;
   onSyncPayment?: (orderId: string) => void;
 }
 
@@ -40,6 +41,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({});
   const [returnTrackingInputs, setReturnTrackingInputs] = useState<Record<string, string>>({});
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  // POD (Proof of Delivery) Modal state for Sellers
+  const [podOrderId, setPodOrderId] = useState<string | null>(null);
+  const [podEvidenceUrls, setPodEvidenceUrls] = useState<string[]>([]);
+  const [isUploadingPod, setIsUploadingPod] = useState(false);
+  const [podError, setPodError] = useState<string | null>(null);
 
   // Filter orders by Buy vs Sell
   const tabOrders = orders.filter((o) => {
@@ -617,11 +624,15 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           {onMarkDelivered && (
                             <button
                               type="button"
-                              onClick={() => onMarkDelivered(order.id)}
-                              className="px-2.5 py-1 text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-md transition-colors cursor-pointer"
-                              title="Xác nhận kiện hàng đã đến tay người mua để bắt đầu 48h kiểm hàng"
+                              onClick={() => {
+                                setPodOrderId(order.id);
+                                setPodEvidenceUrls([]);
+                                setPodError(null);
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-md shadow-xs transition-colors cursor-pointer"
+                              title="Người bán báo phát thành công cần đính kèm ảnh bằng chứng POD"
                             >
-                              Xác nhận đã giao đến nơi
+                              Báo đã giao (Kèm ảnh bằng chứng POD)
                             </button>
                           )}
                         </div>
@@ -661,6 +672,114 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+      {/* MODAL XÁC NHẬN PHÁT HÀNG KÈM BẰNG CHỨNG (POD) CHO NGƯỜI BÁN */}
+      {podOrderId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-zinc-200/80 overflow-hidden text-zinc-900 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <h3 className="font-bold text-sm text-zinc-900">Xác nhận hàng đã phát tới nơi (POD)</h3>
+              <button
+                type="button"
+                onClick={() => setPodOrderId(null)}
+                className="w-7 h-7 text-zinc-400 hover:text-zinc-900 rounded-lg flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="text-xs text-zinc-600 space-y-1.5 bg-amber-50 p-3 rounded-xl border border-amber-200/70">
+              <p className="font-semibold text-amber-900">Yêu cầu bảo vệ người mua & người bán:</p>
+              <p>Để chống gian lận báo phát khống, người bán vui lòng tải lên ảnh chụp màn hình bưu cục (GHN, ViettelPost...) báo <strong>"Đã giao thành công"</strong> hoặc ảnh biên lai/chữ ký shipper.</p>
+            </div>
+
+            {podError && (
+              <div className="text-xs text-rose-700 bg-rose-50 p-2.5 rounded-lg border border-rose-200">
+                {podError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-zinc-800">
+                Ảnh bằng chứng phát hàng *
+              </label>
+
+              <label className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer transition-colors shadow-xs">
+                <span>{isUploadingPod ? 'Đang tải lên...' : 'Chọn ảnh từ máy tính'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={isUploadingPod}
+                  onChange={async (e) => {
+                    const files = e.target.files;
+                    if (!files || files.length === 0) return;
+                    setIsUploadingPod(true);
+                    setPodError(null);
+                    try {
+                      for (const f of Array.from(files)) {
+                        const res = await apiClient.uploadFile(f, 'evidence');
+                        if (res?.url) {
+                          setPodEvidenceUrls((prev) => [...prev, res.url]);
+                        }
+                      }
+                    } catch (err: unknown) {
+                      setPodError(err instanceof Error ? err.message : 'Tải ảnh thất bại');
+                    } finally {
+                      setIsUploadingPod(false);
+                      e.target.value = '';
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {podEvidenceUrls.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {podEvidenceUrls.map((url, idx) => (
+                    <div key={idx} className="relative w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 group">
+                      <img src={url} alt="POD" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setPodEvidenceUrls((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute inset-0 bg-black/60 text-white text-xs opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setPodOrderId(null)}
+                className="px-3.5 py-2 text-zinc-600 hover:bg-zinc-100 rounded-lg font-medium cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={podEvidenceUrls.length === 0 || isUploadingPod}
+                onClick={async () => {
+                  if (podEvidenceUrls.length === 0) {
+                    setPodError('Vui lòng tải lên ít nhất 1 ảnh bằng chứng phát hàng');
+                    return;
+                  }
+                  if (podOrderId && onMarkDelivered) {
+                    onMarkDelivered(podOrderId, podEvidenceUrls);
+                    setPodOrderId(null);
+                    setPodEvidenceUrls([]);
+                  }
+                }}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+              >
+                Gửi bằng chứng & Bắt đầu 48h kiểm tra
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

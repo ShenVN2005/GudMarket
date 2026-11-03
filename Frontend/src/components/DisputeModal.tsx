@@ -11,6 +11,7 @@ interface DisputeModalProps {
 }
 
 const COMMON_REASONS = [
+  'Đơn báo đã giao nhưng thực tế tôi chưa nhận được hàng',
   'Hàng bị nứt vỡ, trầy xước nặng do vận chuyển',
   'Sản phẩm không hoạt động / lỗi kỹ thuật',
   'Sản phẩm khác xa so với hình ảnh & mô tả',

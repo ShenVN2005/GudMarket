@@ -117,6 +117,22 @@ public class EscrowCronWorker : BackgroundService
             SELECT o.buyer_id, o.id, 'ESCROW_REFUND', o.amount, u.balance, u.locked_balance, 'Tự động hoàn 100% tiền do người bán không gửi hàng sau 72h'
             FROM updated_order o JOIN updated_buyer u ON u.id = o.buyer_id;";
         await conn.ExecuteAsync(cancelHoldSql);
+
+        // 4. Auto-transition SHIPPING orders past deadline to DELIVERED (Default 7 days shipping window passed without dispute -> start 48h inspection)
+        var shipToDeliveredSql = @"
+            WITH claimed AS (
+                SELECT id
+                FROM Orders
+                WHERE status = 'SHIPPING' AND NOW() >= deadline_at
+                FOR UPDATE SKIP LOCKED LIMIT 20
+            )
+            UPDATE Orders o
+            SET status = 'DELIVERED',
+                delivered_at = NOW(),
+                deadline_at = NOW() + INTERVAL '48 hours',
+                updated_at = NOW()
+            FROM claimed c WHERE o.id = c.id;";
+        await conn.ExecuteAsync(shipToDeliveredSql);
     }
 }
 
