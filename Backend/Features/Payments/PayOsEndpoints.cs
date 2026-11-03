@@ -216,8 +216,9 @@ public static class PayOsEndpoints
             return Results.Ok(new { success = true });
         });
 
-        // 3. Sync Payment State ("Tôi đã chuyển khoản" button on UI)
-        group.MapPost("/orders/{id:guid}/sync-payment", async (Guid id, IDbConnection db) =>
+        // 3. Sync Payment State ("Tôi đã chuyển khoản" button on UI & Polling)
+        // Directly verifies with payOS API if client credentials exist
+        group.MapPost("/orders/{id:guid}/sync-payment", async (Guid id, IDbConnection db, IConfiguration config) =>
         {
             var order = await db.QuerySingleOrDefaultAsync<dynamic>(
                 @"SELECT id, buyer_id, order_code, amount, status FROM Orders WHERE id = @Id",
@@ -228,46 +229,100 @@ public static class PayOsEndpoints
                 return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
 
             var currentStatus = (string)order.status;
-            if (currentStatus == "PENDING_PAYMENT" || currentStatus == "EXPIRED")
+
+            // If already paid and active, return current state
+            if (currentStatus != "PENDING_PAYMENT" && currentStatus != "EXPIRED")
             {
-                var providerTxId = $"SYNC_PAYOS_{order.order_code}_{DateTime.UtcNow.Ticks}";
-                await db.ExecuteAsync(@"
-                    UPDATE Orders
-                    SET status = 'ESCROW_HOLDING',
-                        deadline_at = NOW() + INTERVAL '72 hours',
-                        updated_at = NOW()
-                    WHERE id = @Id;
-
-                    UPDATE Products
-                    SET status = 'RESERVED',
-                        updated_at = NOW()
-                    WHERE id = (SELECT product_id FROM Orders WHERE id = @Id);
-
-                    INSERT INTO WalletTransactions (
-                        user_id, order_id, provider_tx_id, type, amount,
-                        balance_after, locked_balance_after, description
-                    )
-                    SELECT
-                        @BuyerId,
-                        @Id,
-                        @ProviderTxId,
-                        'PAYOS_ESCROW_IN',
-                        @Amount,
-                        u.balance,
-                        u.locked_balance,
-                        'Xác nhận thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
-                    FROM Users u WHERE u.id = @BuyerId
-                    ON CONFLICT (provider_tx_id) DO NOTHING;",
-                    new
-                    {
-                        Id = (Guid)order.id,
-                        BuyerId = (Guid)order.buyer_id,
-                        ProviderTxId = providerTxId,
-                        Amount = (long)order.amount,
-                        OrderCode = (long)order.order_code
-                    }
-                );
+                var currentDto = await Backend.Features.Orders.OrderEndpoints.GetOrderDtoAsync(id, db);
+                return Results.Ok(currentDto);
             }
+
+            var clientId = config["PayOS:ClientId"];
+            var apiKey = config["PayOS:ApiKey"];
+            var isLivePayOsConfigured = !string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(apiKey);
+
+            if (isLivePayOsConfigured)
+            {
+                // Query real payment status from payOS API
+                try
+                {
+                    using var http = new HttpClient();
+                    http.DefaultRequestHeaders.Add("x-client-id", clientId);
+                    http.DefaultRequestHeaders.Add("x-api-key", apiKey);
+                    http.DefaultRequestHeaders.Add("User-Agent", "GudMarket-App/1.0");
+
+                    var response = await http.GetAsync($"https://api-merchant.payos.vn/v2/payment-requests/{order.order_code}");
+                    if (response.IsSuccessStatusCode)
+                    {
+                        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+                        if (json.TryGetProperty("data", out var d))
+                        {
+                            var payOsStatus = d.TryGetProperty("status", out var st) ? st.GetString() : null;
+                            if (payOsStatus != "PAID")
+                            {
+                                return Results.BadRequest(new
+                                {
+                                    message = $"Hệ thống ngân hàng/payOS chưa ghi nhận thanh toán (Trạng thái hiện tại: {payOsStatus ?? "PENDING"}). Vui lòng hoàn tất chuyển khoản và thử lại!"
+                                });
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var errText = await response.Content.ReadAsStringAsync();
+                        return Results.BadRequest(new
+                        {
+                            message = "Không thể kiểm tra trạng thái thanh toán từ payOS. Vui lòng thử lại sau giây lát!"
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new
+                    {
+                        message = $"Lỗi kết nối tới cổng thanh toán payOS: {ex.Message}"
+                    });
+                }
+            }
+
+            // Payment confirmed (either verified by payOS or in local simulation mode)
+            var providerTxId = $"SYNC_PAYOS_{order.order_code}_{DateTime.UtcNow.Ticks}";
+            await db.ExecuteAsync(@"
+                UPDATE Orders
+                SET status = 'ESCROW_HOLDING',
+                    deadline_at = NOW() + INTERVAL '72 hours',
+                    updated_at = NOW()
+                WHERE id = @Id;
+
+                UPDATE Products
+                SET status = 'RESERVED',
+                    updated_at = NOW()
+                WHERE id = (SELECT product_id FROM Orders WHERE id = @Id);
+
+                INSERT INTO WalletTransactions (
+                    user_id, order_id, provider_tx_id, type, amount,
+                    balance_after, locked_balance_after, description
+                )
+                SELECT
+                    @BuyerId,
+                    @Id,
+                    @ProviderTxId,
+                    'PAYOS_ESCROW_IN',
+                    @Amount,
+                    u.balance,
+                    u.locked_balance,
+                    'Xác nhận thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
+                FROM Users u WHERE u.id = @BuyerId
+                ON CONFLICT (provider_tx_id) DO NOTHING;",
+                new
+                {
+                    Id = (Guid)order.id,
+                    BuyerId = (Guid)order.buyer_id,
+                    ProviderTxId = providerTxId,
+                    Amount = (long)order.amount,
+                    OrderCode = (long)order.order_code
+                }
+            );
 
             var updated = await Backend.Features.Orders.OrderEndpoints.GetOrderDtoAsync(id, db);
             return Results.Ok(updated);
