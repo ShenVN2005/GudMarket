@@ -393,15 +393,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <div className="pt-1">
                             <span className="text-[11px] font-medium text-rose-700">Ảnh/Video bằng chứng:</span>
                             <div className="flex items-center gap-2 mt-1">
-                              {order.buyerEvidenceUrls.map((url, i) => (
-                                <img
-                                  key={i}
-                                  src={url}
-                                  alt="Bằng chứng"
-                                  className="w-12 h-12 object-cover rounded-lg border border-rose-200 cursor-pointer"
-                                  onClick={() => window.open(url, '_blank')}
-                                />
-                              ))}
+                              {order.buyerEvidenceUrls.map((url, i) => {
+                                const isVideo = url.endsWith('.mp4') || url.endsWith('.mov');
+                                return isVideo ? (
+                                  <video
+                                    key={i}
+                                    src={url}
+                                    className="w-12 h-12 object-cover rounded-lg border border-rose-200 cursor-pointer"
+                                    onClick={() => window.open(url, '_blank')}
+                                  />
+                                ) : (
+                                  <img
+                                    key={i}
+                                    src={url}
+                                    alt="Bằng chứng"
+                                    className="w-12 h-12 object-cover rounded-lg border border-rose-200 cursor-pointer"
+                                    onClick={() => window.open(url, '_blank')}
+                                  />
+                                );
+                              })}
                             </div>
                           </div>
                         )}

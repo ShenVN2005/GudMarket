@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Order } from '../api/types';
 import { formatCurrency } from '../api/types';
+import { apiClient } from '../api/client';
 
 interface DisputeModalProps {
   order: Order | null;
@@ -26,27 +27,31 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
 }) => {
   const [selectedReason, setSelectedReason] = useState(COMMON_REASONS[0]);
   const [description, setDescription] = useState('');
-  const [evidencePreviews, setEvidencePreviews] = useState<string[]>([
-    'https://images.unsplash.com/photo-1591337676887-a217a6970a8a?auto=format&fit=crop&w=400&q=80',
-  ]);
+  const [evidencePreviews, setEvidencePreviews] = useState<string[]>([]);
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen || !order) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          setEvidencePreviews((prev) => [...prev, event.target!.result as string]);
+    setIsUploading(true);
+    try {
+      for (const file of Array.from(files)) {
+        const res = await apiClient.uploadFile(file, 'evidence');
+        if (res?.url) {
+          setEvidencePreviews((prev) => [...prev, res.url]);
         }
-      };
-      reader.readAsDataURL(file);
-    });
+      }
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Tải file bằng chứng thất bại');
+    } finally {
+      setIsUploading(false);
+      e.target.value = '';
+    }
   };
 
   const handleAddUrl = () => {
@@ -73,11 +78,9 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
 
     setIsSubmitting(true);
     const fullReason = `[${selectedReason}] ${description.trim()}`;
-    setTimeout(() => {
-      onSubmitDispute(order.id, fullReason, evidencePreviews);
-      setIsSubmitting(false);
-      onClose();
-    }, 400);
+    onSubmitDispute(order.id, fullReason, evidencePreviews);
+    setIsSubmitting(false);
+    onClose();
   };
 
   return (
@@ -161,33 +164,43 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
             </label>
 
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-              {evidencePreviews.map((url, index) => (
-                <div
-                  key={index}
-                  className="relative aspect-square rounded-xl bg-zinc-100 border border-zinc-200/80 overflow-hidden group"
-                >
-                  <img src={url} alt={`Bằng chứng ${index + 1}`} className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveEvidence(index)}
-                    aria-label="Xóa ảnh này"
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white text-[10px] flex items-center justify-center opacity-80 group-hover:opacity-100 hover:bg-rose-600 transition-colors cursor-pointer"
+              {evidencePreviews.map((url, index) => {
+                const isVideo = url.endsWith('.mp4') || url.endsWith('.mov');
+                return (
+                  <div
+                    key={index}
+                    className="relative aspect-square rounded-xl bg-zinc-100 border border-zinc-200/80 overflow-hidden group"
                   >
-                    ✕
-                  </button>
-                </div>
-              ))}
+                    {isVideo ? (
+                      <video src={url} controls className="w-full h-full object-cover" />
+                    ) : (
+                      <img src={url} alt={`Bằng chứng ${index + 1}`} className="w-full h-full object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEvidence(index)}
+                      aria-label="Xóa file này"
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white text-[10px] flex items-center justify-center opacity-80 group-hover:opacity-100 hover:bg-rose-600 transition-colors cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
 
               {/* Upload New Evidence Button */}
               <label className="aspect-square rounded-xl border-2 border-dashed border-zinc-200 hover:border-zinc-400 flex flex-col items-center justify-center text-zinc-500 hover:text-zinc-900 cursor-pointer transition-colors p-2 text-center">
                 <svg width="20" height="20" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                 </svg>
-                <span className="text-[11px] font-medium mt-1">Tải ảnh/video</span>
+                <span className="text-[11px] font-medium mt-1">
+                  {isUploading ? 'Đang tải...' : 'Tải ảnh/video'}
+                </span>
                 <input
                   type="file"
                   accept="image/*,video/*"
                   multiple
+                  disabled={isUploading}
                   onChange={handleFileUpload}
                   className="sr-only"
                 />

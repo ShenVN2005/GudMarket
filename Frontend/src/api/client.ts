@@ -148,6 +148,15 @@ export const apiClient = {
   },
 
   // 4. Disputes & Returns
+  uploadFile(file: File, type: 'evidence' | 'products' = 'evidence') {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{ url: string; relativeUrl: string }>(`/uploads?type=${type}`, {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
   fileDispute(orderId: string, reason: string, evidenceUrls: string[]) {
     return request<Order>(`/orders/${orderId}/disputes`, {
       method: 'POST',

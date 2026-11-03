@@ -13,8 +13,8 @@ public static class DisputeEndpoints
 {
     public static void MapDisputeEndpoints(this IEndpointRouteBuilder app)
     {
-        // 1. Evidence File Upload Endpoint
-        app.MapPost("/api/uploads/evidence", async (IFormFile file, IWebHostEnvironment env) =>
+        // 1. Evidence & Product File Upload Endpoint
+        var handleUpload = async (IFormFile file, string? type, HttpContext ctx, IWebHostEnvironment env) =>
         {
             if (file == null || file.Length == 0)
                 return Results.BadRequest(new { message = "Vui lòng chọn file tải lên" });
@@ -27,7 +27,8 @@ public static class DisputeEndpoints
             if (!allowedExts.Contains(ext))
                 return Results.BadRequest(new { message = "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov)" });
 
-            var uploadsDir = Path.Combine(env.ContentRootPath, "wwwroot", "uploads", "evidence");
+            var subfolder = type?.ToLowerInvariant() == "products" ? "products" : "evidence";
+            var uploadsDir = Path.Combine(env.ContentRootPath, "wwwroot", "uploads", subfolder);
             if (!Directory.Exists(uploadsDir))
                 Directory.CreateDirectory(uploadsDir);
 
@@ -37,11 +38,16 @@ public static class DisputeEndpoints
             await using var stream = new FileStream(filePath, FileMode.Create);
             await file.CopyToAsync(stream);
 
-            var relativeUrl = $"/uploads/evidence/{fileName}";
-            return Results.Ok(new { url = relativeUrl });
-        })
-        .DisableAntiforgery()
-        .WithTags("Evidence");
+            var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+            var fullUrl = $"{baseUrl}/uploads/{subfolder}/{fileName}";
+            var relativeUrl = $"/uploads/{subfolder}/{fileName}";
+
+            return Results.Ok(new { url = fullUrl, relativeUrl });
+        };
+
+        app.MapPost("/api/uploads", handleUpload).DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/evidence", handleUpload).DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/products", handleUpload).DisableAntiforgery().WithTags("Uploads");
 
         var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
 
