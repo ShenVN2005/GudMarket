@@ -213,6 +213,20 @@ export const WALLET_TX_LABELS: Record<WalletTransactionType, { label: string; is
   WITHDRAW_REJECT_UNLOCK: { label: 'Hoàn lại số dư rút tiền', isPositive: true },
 };
 
+export interface FundReconciliation {
+  totalPayin: number;
+  totalWithdrawn: number;
+  totalEscrowHolding: number;
+  totalUserBalance: number;
+  totalUserLocked: number;
+  totalPlatformFee: number;
+  netSystemFunds: number;
+  allocatedFunds: number;
+  discrepancy: number;
+  isBalanced: boolean;
+  status: string;
+}
+
 export const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat('vi-VN').format(amount) + ' đ';
 };

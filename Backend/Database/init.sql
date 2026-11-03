@@ -141,3 +141,10 @@ ON CONFLICT (id) DO UPDATE SET
     condition = EXCLUDED.condition,
     location = EXCLUDED.location;
 
+INSERT INTO WalletTransactions (id, user_id, provider_tx_id, type, amount, locked_delta, balance_after, locked_balance_after, description)
+VALUES
+    ('e0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'SEED_PAYIN_ADMIN', 'PAYOS_ESCROW_IN', 10000000, 0, 10000000, 0, 'Nạp tiền ban đầu vào ví Quản trị viên'),
+    ('e0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'SEED_PAYIN_AN', 'PAYOS_ESCROW_IN', 2500000, 0, 2500000, 0, 'Nạp tiền ban đầu vào ví Nguyễn Văn An'),
+    ('e0000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000003', 'SEED_PAYIN_MINH', 'PAYOS_ESCROW_IN', 5000000, 0, 5000000, 0, 'Nạp tiền ban đầu vào ví Trần Minh')
+ON CONFLICT (id) DO NOTHING;
+

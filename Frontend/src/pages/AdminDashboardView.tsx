@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import type { Product, Order, WithdrawRequest, User } from '../api/types';
+import type { Product, Order, WithdrawRequest, User, FundReconciliation } from '../api/types';
 import { formatCurrency, ORDER_STATUS_LABELS, PRODUCT_STATUS_LABELS } from '../api/types';
 import { apiClient } from '../api/client';
 
@@ -45,6 +45,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [newUserFullName, setNewUserFullName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'USER' | 'ADMIN'>('USER');
 
+  // Fund Reconciliation State
+  const [reconciliation, setReconciliation] = useState<FundReconciliation | null>(null);
+  const [isLoadingReconciliation, setIsLoadingReconciliation] = useState(false);
+
+  const loadReconciliation = async () => {
+    setIsLoadingReconciliation(true);
+    try {
+      const data = await apiClient.getReconciliation();
+      if (data) setReconciliation(data);
+    } catch {
+      // ignore
+    } finally {
+      setIsLoadingReconciliation(false);
+    }
+  };
+
   useEffect(() => {
     let isMounted = true;
     if (activeTab === 'USERS') {
@@ -53,6 +69,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           if (isMounted && list) setAdminUsers(list);
         })
         .catch(() => {});
+    } else if (activeTab === 'WITHDRAWALS') {
+      setIsLoadingReconciliation(true);
+      apiClient.getReconciliation()
+        .then((data) => {
+          if (isMounted && data) setReconciliation(data);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (isMounted) setIsLoadingReconciliation(false);
+        });
     }
     return () => {
       isMounted = false;
@@ -151,6 +177,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setSelectedQrWithdraw(null);
     setNotice('Đã xác nhận chuyển khoản thành công qua VietQR!');
     setTimeout(() => setNotice(null), 4000);
+    setTimeout(loadReconciliation, 800);
   };
 
   const handleRejectWithdrawal = (id: string) => {
@@ -160,6 +187,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setSelectedQrWithdraw(null);
     setNotice('Đã từ chối lệnh rút. Tiền đã được hoàn lại số dư ví người dùng!');
     setTimeout(() => setNotice(null), 4000);
+    setTimeout(loadReconciliation, 800);
   };
 
   return (
@@ -474,35 +502,107 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* TAB 3: DUYỆT RÚT TIỀN & QUỸ */}
       {activeTab === 'WITHDRAWALS' && (
         <div className="space-y-6">
-          {/* Fund Balance Summary Widget */}
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-5 shadow-xs space-y-3">
-            <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-600" />
-              <span>Bảng kiểm tra cân đối tiền quỹ trên sàn (Escrow Fund Audit)</span>
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          {/* Fund Balance Summary Widget (Live Reconciliation) */}
+          <div className="bg-white border border-zinc-200/90 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span>Bảng đối soát &amp; cân đối tiền quỹ thời gian thực (Live Fund Reconciliation)</span>
+              </h2>
+              <button
+                type="button"
+                onClick={loadReconciliation}
+                disabled={isLoadingReconciliation}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth="2.2"
+                  stroke="currentColor"
+                  className={isLoadingReconciliation ? 'animate-spin' : ''}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                </svg>
+                <span>{isLoadingReconciliation ? 'Đang đối soát...' : 'Làm mới số liệu'}</span>
+              </button>
+            </div>
+
+            {/* Reconciliation Status Banner */}
+            {reconciliation && (
+              <div
+                className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                  reconciliation.discrepancy === 0
+                    ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${reconciliation.discrepancy === 0 ? 'bg-emerald-600' : 'bg-rose-600'}`} />
+                  <span className="font-bold text-sm">
+                    {reconciliation.discrepancy === 0 ? 'Hệ thống quỹ cân đối 100% (Khớp tuyệt đối)' : 'Cảnh báo lệch quỹ'}
+                  </span>
+                  <span className="text-zinc-400" aria-hidden="true">·</span>
+                  <span className="font-medium">
+                    Độ lệch: <strong className="font-bold tabular-nums">{formatCurrency(reconciliation.discrepancy)}</strong>
+                  </span>
+                </div>
+                <div className="text-[11px] opacity-80">
+                  Quỹ ròng sàn ({formatCurrency(reconciliation.netSystemFunds)}) = Quỹ phân bổ ({formatCurrency(reconciliation.allocatedFunds)})
+                </div>
+              </div>
+            )}
+
+            {/* 6 Core Ledger Metrics Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
               <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
-                <span className="text-zinc-500">Tiền GudMarket đang giữ hộ</span>
-                <p className="text-lg font-bold text-emerald-700 tabular-nums">
-                  {formatCurrency(totalEscrowHolding)}
+                <span className="text-zinc-500 font-medium">Tổng nạp payOS</span>
+                <p className="text-base font-bold text-zinc-900 tabular-nums">
+                  {formatCurrency(reconciliation?.totalPayin ?? 0)}
                 </p>
-                <p className="text-[11px] text-zinc-400">Các đơn đang chờ giao &amp; kiểm tra 48h</p>
+                <p className="text-[10px] text-zinc-400">Tiền người mua chuyển vào</p>
               </div>
 
               <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
-                <span className="text-zinc-500">Lệnh rút tiền đang chờ duyệt</span>
-                <p className="text-lg font-bold text-amber-600 tabular-nums">
-                  {formatCurrency(pendingWithdrawals.reduce((sum, w) => sum + w.amount, 0))}
+                <span className="text-zinc-500 font-medium">Đã rút về NH</span>
+                <p className="text-base font-bold text-zinc-900 tabular-nums">
+                  {formatCurrency(reconciliation?.totalWithdrawn ?? 0)}
                 </p>
-                <p className="text-[11px] text-zinc-400">{pendingWithdrawals.length} lệnh rút từ thành viên</p>
+                <p className="text-[10px] text-zinc-400">Lệnh rút đã duyệt thành công</p>
               </div>
 
-              <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl space-y-1">
-                <span className="text-emerald-800 font-semibold">Trạng thái cân đối quỹ</span>
-                <p className="text-lg font-bold text-emerald-800">
-                  Khớp 100% — An toàn
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
+                <span className="text-zinc-500 font-medium">Tiền giữ hộ đơn</span>
+                <p className="text-base font-bold text-emerald-700 tabular-nums">
+                  {formatCurrency(reconciliation?.totalEscrowHolding ?? totalEscrowHolding)}
                 </p>
-                <p className="text-[11px] text-emerald-700">Không có chênh lệch hoặc âm quỹ</p>
+                <p className="text-[10px] text-zinc-400">Đơn chờ giao &amp; kiểm tra 48h</p>
+              </div>
+
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
+                <span className="text-zinc-500 font-medium">Số dư khả dụng</span>
+                <p className="text-base font-bold text-zinc-900 tabular-nums">
+                  {formatCurrency(reconciliation?.totalUserBalance ?? 0)}
+                </p>
+                <p className="text-[10px] text-zinc-400">Ví toàn bộ người dùng</p>
+              </div>
+
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
+                <span className="text-zinc-500 font-medium">Số dư chờ rút</span>
+                <p className="text-base font-bold text-amber-600 tabular-nums">
+                  {formatCurrency(reconciliation?.totalUserLocked ?? pendingWithdrawals.reduce((sum, w) => sum + w.amount, 0))}
+                </p>
+                <p className="text-[10px] text-zinc-400">Đang khóa chờ admin duyệt</p>
+              </div>
+
+              <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100 space-y-1">
+                <span className="text-zinc-500 font-medium">Doanh thu sàn 5%</span>
+                <p className="text-base font-bold text-indigo-700 tabular-nums">
+                  {formatCurrency(reconciliation?.totalPlatformFee ?? 0)}
+                </p>
+                <p className="text-[10px] text-zinc-400">Phí thu từ đơn hoàn tất</p>
               </div>
             </div>
           </div>

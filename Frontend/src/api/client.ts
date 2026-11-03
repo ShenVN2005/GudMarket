@@ -5,6 +5,7 @@ import type {
   WithdrawRequest,
   WalletTransaction,
   ProductStatus,
+  FundReconciliation,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api';
@@ -231,19 +232,7 @@ export const apiClient = {
   },
 
   getReconciliation() {
-    return request<{
-      totalPayin: number;
-      totalWithdrawn: number;
-      totalEscrowHolding: number;
-      totalUserBalance: number;
-      totalUserLocked: number;
-      totalPlatformFee: number;
-      netSystemFunds: number;
-      allocatedFunds: number;
-      discrepancy: number;
-      isBalanced: boolean;
-      status: string;
-    }>('/admin/reconciliation');
+    return request<FundReconciliation>('/admin/reconciliation');
   },
 
   // 6. Admin User Management (The only way to create Admin accounts)
