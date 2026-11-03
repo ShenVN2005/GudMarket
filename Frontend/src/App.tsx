@@ -283,6 +283,19 @@ export function App() {
     }
   };
 
+  const handleSyncOrderPayment = async (orderId: string) => {
+    try {
+      const updated = await apiClient.syncPayment(orderId);
+      if (updated) {
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+        await loadUserData();
+        alert('Đã xác nhận thanh toán thành công! GudMarket đang giữ tiền an toàn.');
+      }
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể kiểm tra thanh toán');
+    }
+  };
+
   const handleMarkDelivered = async (orderId: string) => {
     try {
       await apiClient.markDelivered(orderId);
@@ -675,6 +688,7 @@ export function App() {
             onConfirmReturnReceived={handleConfirmReturnReceived}
             onDisputeReturn={handleDisputeReturn}
             onMarkDelivered={handleMarkDelivered}
+            onSyncPayment={handleSyncOrderPayment}
           />
         ) : currentView === 'WALLET' && currentUser ? (
           <WalletView

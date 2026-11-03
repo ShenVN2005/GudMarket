@@ -15,6 +15,7 @@ interface OrdersViewProps {
   onConfirmReturnReceived?: (orderId: string) => void;
   onDisputeReturn?: (orderId: string) => void;
   onMarkDelivered?: (orderId: string) => void;
+  onSyncPayment?: (orderId: string) => void;
 }
 
 type TabType = 'BUY' | 'SELL';
@@ -32,6 +33,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onConfirmReturnReceived,
   onDisputeReturn,
   onMarkDelivered,
+  onSyncPayment,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('BUY');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('ALL');
@@ -485,6 +487,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </button>
                       )}
 
+                      {(order.status === 'PENDING_PAYMENT' || order.status === 'EXPIRED') && onSyncPayment && (
+                        <button
+                          type="button"
+                          onClick={() => onSyncPayment(order.id)}
+                          className="px-3.5 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        >
+                          Đã chuyển tiền? Kiểm tra ngay
+                        </button>
+                      )}
+
                       {order.status === 'SHIPPING' && (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs text-blue-700 font-medium">
@@ -563,6 +575,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   {/* SELLER ACTIONS */}
                   {activeTab === 'SELL' && (
                     <>
+                      {(order.status === 'PENDING_PAYMENT' || order.status === 'EXPIRED') && onSyncPayment && (
+                        <button
+                          type="button"
+                          onClick={() => onSyncPayment(order.id)}
+                          className="px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                        >
+                          Kiểm tra thanh toán từ người mua
+                        </button>
+                      )}
+
                       {order.status === 'ESCROW_HOLDING' && (
                         <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                           <input

@@ -391,6 +391,143 @@ public static class OrderEndpoints
         };
         group.MapPost("/{id:guid}/confirm-received", handleConfirmReceived);
         group.MapPost("/{id:guid}/confirm", handleConfirmReceived);
+
+        // 7. Sync Payment (Confirmed by VietQR payment polling or manual sync)
+        var handleSyncPayment = async (Guid id, IDbConnection db) =>
+        {
+            var order = await db.QuerySingleOrDefaultAsync<dynamic>(
+                @"SELECT id, buyer_id, order_code, amount, status FROM Orders WHERE id = @Id",
+                new { Id = id }
+            );
+
+            if (order == null)
+                return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
+
+            var currentStatus = (string)order.status;
+            if (currentStatus == "PENDING_PAYMENT" || currentStatus == "EXPIRED")
+            {
+                var providerTxId = $"SYNC_TX_{order.order_code}_{DateTime.UtcNow.Ticks}";
+                await db.ExecuteAsync(@"
+                    UPDATE Orders
+                    SET status = 'ESCROW_HOLDING',
+                        deadline_at = NOW() + INTERVAL '72 hours',
+                        updated_at = NOW()
+                    WHERE id = @Id;
+
+                    UPDATE Products
+                    SET status = 'RESERVED',
+                        updated_at = NOW()
+                    WHERE id = (SELECT product_id FROM Orders WHERE id = @Id);
+
+                    INSERT INTO WalletTransactions (
+                        user_id, order_id, provider_tx_id, type, amount,
+                        balance_after, locked_balance_after, description
+                    )
+                    SELECT
+                        @BuyerId,
+                        @Id,
+                        @ProviderTxId,
+                        'PAYOS_ESCROW_IN',
+                        @Amount,
+                        u.balance,
+                        u.locked_balance,
+                        'Xác nhận thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
+                    FROM Users u WHERE u.id = @BuyerId
+                    ON CONFLICT (provider_tx_id) DO NOTHING;",
+                    new
+                    {
+                        Id = (Guid)order.id,
+                        BuyerId = (Guid)order.buyer_id,
+                        ProviderTxId = providerTxId,
+                        Amount = (long)order.amount,
+                        OrderCode = (long)order.order_code
+                    }
+                );
+            }
+
+            var updated = await GetOrderDtoAsync(id, db);
+            return Results.Ok(updated);
+        };
+
+        group.MapPost("/{id:guid}/sync-payment", handleSyncPayment);
+    }
+
+    public static async Task<OrderDto?> GetOrderDtoAsync(Guid orderId, IDbConnection db)
+    {
+        var sql = @"
+            SELECT
+                o.id,
+                o.order_code AS OrderCode,
+                o.product_id AS ProductId,
+                p.title AS ProductTitle,
+                p.image_urls::text AS ProductImageUrlsJson,
+                o.buyer_id AS BuyerId,
+                o.seller_id AS SellerId,
+                u_seller.full_name AS SellerName,
+                o.amount AS Amount,
+                o.platform_fee AS PlatformFee,
+                o.seller_net_amount AS SellerNetAmount,
+                o.status AS Status,
+                o.deadline_at AS DeadlineAt,
+                o.shipping_tracking_code AS ShippingTrackingCode,
+                o.return_tracking_code AS ReturnTrackingCode,
+                o.dispute_reason AS DisputeReason,
+                o.buyer_evidence_urls::text AS BuyerEvidenceJson,
+                o.seller_evidence_urls::text AS SellerEvidenceJson,
+                o.return_dispute_reason AS ReturnDisputeReason,
+                o.return_seller_evidence_urls::text AS ReturnSellerEvidenceJson,
+                o.admin_resolution_note AS AdminResolutionNote,
+                o.resolved_by AS ResolvedBy,
+                o.delivered_at AS DeliveredAt,
+                o.completed_at AS CompletedAt,
+                o.created_at AS CreatedAt,
+                o.updated_at AS UpdatedAt,
+                o.recipient_name AS RecipientName,
+                o.recipient_phone AS RecipientPhone,
+                o.shipping_address AS ShippingAddress
+            FROM Orders o
+            JOIN Products p ON o.product_id = p.id
+            JOIN Users u_seller ON o.seller_id = u_seller.id
+            WHERE o.id = @Id;";
+
+        var r = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new { Id = orderId });
+        if (r == null) return null;
+
+        var pImages = string.IsNullOrEmpty((string)r.productimageurlsjson)
+            ? Array.Empty<string>()
+            : System.Text.Json.JsonSerializer.Deserialize<string[]>((string)r.productimageurlsjson);
+
+        return new OrderDto(
+            (Guid)r.id,
+            (long)r.ordercode,
+            (Guid)r.productid,
+            (string)r.producttitle,
+            pImages?.FirstOrDefault(),
+            (Guid)r.buyerid,
+            (Guid)r.sellerid,
+            (string)r.sellername,
+            (long)r.amount,
+            (long)r.platformfee,
+            (long)r.sellernetamount,
+            (string)r.status,
+            r.deadlineat != null ? (DateTime?)r.deadlineat : null,
+            r.shippingtrackingcode != null ? (string?)r.shippingtrackingcode : null,
+            r.returntrackingcode != null ? (string?)r.returntrackingcode : null,
+            r.disputereason != null ? (string?)r.disputereason : null,
+            string.IsNullOrEmpty((string)r.buyerevidencejson) ? Array.Empty<string>() : System.Text.Json.JsonSerializer.Deserialize<string[]>((string)r.buyerevidencejson) ?? Array.Empty<string>(),
+            string.IsNullOrEmpty((string)r.sellerevidencejson) ? Array.Empty<string>() : System.Text.Json.JsonSerializer.Deserialize<string[]>((string)r.sellerevidencejson) ?? Array.Empty<string>(),
+            r.returndisputereason != null ? (string?)r.returndisputereason : null,
+            string.IsNullOrEmpty((string)r.returnsellerevidencejson) ? Array.Empty<string>() : System.Text.Json.JsonSerializer.Deserialize<string[]>((string)r.returnsellerevidencejson) ?? Array.Empty<string>(),
+            r.adminresolutionnote != null ? (string?)r.adminresolutionnote : null,
+            r.resolvedby != null ? (Guid?)r.resolvedby : null,
+            r.deliveredat != null ? (DateTime?)r.deliveredat : null,
+            r.completedat != null ? (DateTime?)r.completedat : null,
+            (DateTime)r.createdat,
+            (DateTime)r.updatedat,
+            r.recipientname != null ? (string?)r.recipientname : null,
+            r.recipientphone != null ? (string?)r.recipientphone : null,
+            r.shippingaddress != null ? (string?)r.shippingaddress : null
+        );
     }
 }
 

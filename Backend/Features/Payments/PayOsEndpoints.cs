@@ -227,15 +227,21 @@ public static class PayOsEndpoints
             if (order == null)
                 return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
 
-            if ((string)order.status == "PENDING_PAYMENT")
+            var currentStatus = (string)order.status;
+            if (currentStatus == "PENDING_PAYMENT" || currentStatus == "EXPIRED")
             {
-                var providerTxId = $"SYNC_SIM_{order.order_code}_{DateTime.UtcNow.Ticks}";
+                var providerTxId = $"SYNC_PAYOS_{order.order_code}_{DateTime.UtcNow.Ticks}";
                 await db.ExecuteAsync(@"
                     UPDATE Orders
                     SET status = 'ESCROW_HOLDING',
                         deadline_at = NOW() + INTERVAL '72 hours',
                         updated_at = NOW()
                     WHERE id = @Id;
+
+                    UPDATE Products
+                    SET status = 'RESERVED',
+                        updated_at = NOW()
+                    WHERE id = (SELECT product_id FROM Orders WHERE id = @Id);
 
                     INSERT INTO WalletTransactions (
                         user_id, order_id, provider_tx_id, type, amount,
@@ -246,22 +252,25 @@ public static class PayOsEndpoints
                         @Id,
                         @ProviderTxId,
                         'PAYOS_ESCROW_IN',
-                        0,
+                        @Amount,
                         u.balance,
                         u.locked_balance,
                         'Xác nhận thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
-                    FROM Users u WHERE u.id = @BuyerId;",
+                    FROM Users u WHERE u.id = @BuyerId
+                    ON CONFLICT (provider_tx_id) DO NOTHING;",
                     new
                     {
                         Id = (Guid)order.id,
                         BuyerId = (Guid)order.buyer_id,
                         ProviderTxId = providerTxId,
+                        Amount = (long)order.amount,
                         OrderCode = (long)order.order_code
                     }
                 );
             }
 
-            return Results.Ok(new { message = "Đã xác nhận thanh toán thành công! GudMarket đang giữ tiền an toàn." });
+            var updated = await Backend.Features.Orders.OrderEndpoints.GetOrderDtoAsync(id, db);
+            return Results.Ok(updated);
         });
     }
 }
