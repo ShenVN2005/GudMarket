@@ -141,6 +141,12 @@ export const apiClient = {
     });
   },
 
+  markDelivered(orderId: string) {
+    return request<{ message: string }>(`/orders/${orderId}/confirm-delivered`, {
+      method: 'POST',
+    });
+  },
+
   // 4. Disputes & Returns
   fileDispute(orderId: string, reason: string, evidenceUrls: string[]) {
     return request<Order>(`/orders/${orderId}/disputes`, {
@@ -159,6 +165,13 @@ export const apiClient = {
   confirmReturnReceived(orderId: string) {
     return request<Order>(`/orders/${orderId}/return-confirm`, {
       method: 'POST',
+    });
+  },
+
+  disputeReturn(orderId: string, reason: string, evidenceUrls: string[] = []) {
+    return request<Order>(`/orders/${orderId}/return-dispute`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, evidenceUrls }),
     });
   },
 

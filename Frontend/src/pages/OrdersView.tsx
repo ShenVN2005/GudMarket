@@ -14,6 +14,7 @@ interface OrdersViewProps {
   onSubmitReturnTracking?: (orderId: string, returnTrackingCode: string) => void;
   onConfirmReturnReceived?: (orderId: string) => void;
   onDisputeReturn?: (orderId: string) => void;
+  onMarkDelivered?: (orderId: string) => void;
 }
 
 type TabType = 'BUY' | 'SELL';
@@ -30,6 +31,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onSubmitReturnTracking,
   onConfirmReturnReceived,
   onDisputeReturn,
+  onMarkDelivered,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('BUY');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('ALL');
@@ -483,6 +485,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </button>
                       )}
 
+                      {order.status === 'SHIPPING' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-blue-700 font-medium">
+                            Đang giao hàng • Mã: <strong className="font-mono">{order.shippingTrackingCode || 'Chưa có'}</strong>
+                          </span>
+                          {onMarkDelivered && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkDelivered(order.id)}
+                              className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                            >
+                              Đã nhận được kiện hàng (Bắt đầu 48h kiểm tra)
+                            </button>
+                          )}
+                        </div>
+                      )}
+
                       {order.status === 'DELIVERED' && (
                         <>
                           {onRequestDispute && (
@@ -569,9 +588,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       )}
 
                       {order.status === 'SHIPPING' && (
-                        <span className="text-xs text-blue-700 font-medium">
-                          Đang giao hàng • Chờ đơn vị vận chuyển cập nhật đã giao
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-blue-700 font-medium">
+                            Đang giao hàng (Mã vận đơn: <strong className="font-mono">{order.shippingTrackingCode}</strong>)
+                          </span>
+                          {onMarkDelivered && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkDelivered(order.id)}
+                              className="px-2.5 py-1 text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-md transition-colors cursor-pointer"
+                              title="Xác nhận kiện hàng đã đến tay người mua để bắt đầu 48h kiểm hàng"
+                            >
+                              Xác nhận đã giao đến nơi
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       {order.status === 'RETURNING' && (

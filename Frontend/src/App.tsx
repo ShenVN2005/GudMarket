@@ -12,231 +12,13 @@ import { WalletView } from './pages/WalletView';
 import { AdminDashboardView } from './pages/AdminDashboardView';
 import { apiClient, setAuthToken, getAuthToken } from './api/client';
 
-const INITIAL_PRODUCTS: Product[] = [
-  {
-    id: 'd0000000-0000-0000-0000-000000000001',
-    sellerId: 'c0000000-0000-0000-0000-000000000003',
-    sellerName: 'Trần Minh',
-    sellerLocation: 'Cầu Giấy, Hà Nội',
-    title: 'MacBook Air M1 2020 (8GB/256GB) Chính Hãng',
-    description: 'Đẹp 98% • Pin 91% • Đầy đủ hộp và sạc zin theo máy.',
-    price: 11500000,
-    imageUrls: ['https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=600&q=80'],
-    status: 'AVAILABLE',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'd0000000-0000-0000-0000-000000000002',
-    sellerId: 'c0000000-0000-0000-0000-000000000003',
-    sellerName: 'Trần Minh',
-    sellerLocation: 'TP.HCM',
-    title: 'Sofa Văng Nỉ Xanh Rêu 1m8 Khung Gỗ Sồi',
-    description: 'Dùng 8 tháng • Còn mới • Khung gỗ sồi chắc chắn.',
-    price: 2450000,
-    imageUrls: ['https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=600&q=80'],
-    status: 'AVAILABLE',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'd0000000-0000-0000-0000-000000000003',
-    sellerId: 'b0000000-0000-0000-0000-000000000002',
-    sellerName: 'Nguyễn Văn An',
-    sellerLocation: 'Đà Nẵng',
-    title: 'Máy ảnh Sony A6400 + Lens Kit 16-50mm',
-    description: '6.000 shot • Hoạt động hoàn hảo • Đà Nẵng.',
-    price: 14200000,
-    imageUrls: ['https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=600&q=80'],
-    status: 'SOLD',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'prod-breville-870',
-    sellerId: 'seller-4',
-    sellerName: 'Phạm Trang',
-    sellerLocation: 'Hà Nội',
-    title: 'Máy Pha Cà Phê Breville 870XL Gia Đình',
-    description: 'Đầy đủ phụ kiện • Áp suất tốt • Máy sạch đẹp.',
-    price: 8900000,
-    imageUrls: ['https://images.unsplash.com/photo-1517668808822-9ebb02f2a0e6?auto=format&fit=crop&w=600&q=80'],
-    status: 'AVAILABLE',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'prod-walnut-table',
-    sellerId: 'seller-5',
-    sellerName: 'Vũ Nam',
-    sellerLocation: 'TP.HCM',
-    title: 'Bàn Trà Gỗ Óc Chó Chân Tiện Tròn',
-    description: 'Gỗ tự nhiên • Trầy nhẹ • Bề mặt mịn đẹp.',
-    price: 850000,
-    imageUrls: ['https://images.unsplash.com/photo-1538688525198-9b88f6f53126?auto=format&fit=crop&w=600&q=80'],
-    status: 'AVAILABLE',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'prod-apple-watch-s8',
-    sellerId: 'seller-6',
-    sellerName: 'Minh Quang',
-    sellerLocation: 'Hà Nội',
-    title: 'Apple Watch Series 8 Bản Nhôm 41mm GPS',
-    description: 'Như mới 99% • Đủ phụ kiện sạc zin theo máy.',
-    price: 4600000,
-    imageUrls: ['https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=600&q=80'],
-    status: 'AVAILABLE',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'prod-pending-keychron',
-    sellerId: 'user-default',
-    sellerName: 'Nguyễn Văn An',
-    sellerLocation: 'Hà Nội',
-    title: 'Bàn phím cơ Keychron K2 Pro Wireless RGB',
-    description: 'Bản nhôm hotswap switch red, gõ êm, đầy đủ phụ kiện cap puller.',
-    price: 1850000,
-    imageUrls: ['https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=600&q=80'],
-    status: 'PENDING_APPROVAL',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-const SAMPLE_ORDER: Order = {
-  id: 'order-1',
-  orderCode: 849201,
-  productId: 'prod-macbook-m1',
-  productTitle: 'MacBook Air M1 2020 (8GB/256GB) Chính Hãng',
-  productImageUrl: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=600&q=80',
-  buyerId: 'user-default',
-  sellerId: 'user-seller-1',
-  sellerName: 'Trần Minh',
-  amount: 11500000,
-  platformFee: 575000,
-  sellerNetAmount: 10925000,
-  status: 'ESCROW_HOLDING',
-  deadlineAt: new Date(Date.now() + 71 * 3600 * 1000 + 58 * 60 * 1000).toISOString(),
-  createdAt: '2026-11-01T18:00:00.000Z',
-  updatedAt: '2026-11-01T18:00:00.000Z',
-};
-
-const INITIAL_ORDERS: Order[] = [
-  SAMPLE_ORDER,
-  {
-    id: 'order-2',
-    orderCode: 928374,
-    productId: 'prod-sony-a6400',
-    productTitle: 'Máy ảnh Sony A6400 + Lens Kit 16-50mm',
-    productImageUrl: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=600&q=80',
-    buyerId: 'user-default',
-    sellerId: 'user-seller-2',
-    sellerName: 'Lê Hoàng',
-    amount: 14200000,
-    platformFee: 710000,
-    sellerNetAmount: 13490000,
-    status: 'DELIVERED',
-    deadlineAt: new Date(Date.now() + 47 * 3600 * 1000 + 45 * 60 * 1000).toISOString(),
-    shippingTrackingCode: 'VN8839201',
-    createdAt: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'order-3',
-    orderCode: 736192,
-    productId: 'prod-sofa',
-    productTitle: 'Sofa Văng Nỉ Xanh Rêu 1m8 Khung Gỗ Sồi',
-    productImageUrl: 'https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=600&q=80',
-    buyerId: 'user-buyer-other',
-    sellerId: 'user-default',
-    sellerName: 'Nguyễn Văn An',
-    amount: 2450000,
-    platformFee: 122500,
-    sellerNetAmount: 2327500,
-    status: 'ESCROW_HOLDING',
-    deadlineAt: new Date(Date.now() + 68 * 3600 * 1000).toISOString(),
-    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'order-disputed-sample',
-    orderCode: 619283,
-    productId: 'prod-apple-watch-s8',
-    productTitle: 'Apple Watch Series 8 Bản Nhôm 41mm GPS',
-    productImageUrl: 'https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=600&q=80',
-    buyerId: 'user-buyer-other',
-    sellerId: 'user-default',
-    sellerName: 'Nguyễn Văn An',
-    amount: 4600000,
-    platformFee: 230000,
-    sellerNetAmount: 4370000,
-    status: 'DISPUTED',
-    disputeReason: 'Người mua nhận hàng báo màn hình bị sọc dọc, yêu cầu hoàn tiền.',
-    buyerEvidenceUrls: ['https://images.unsplash.com/photo-1591337676887-a217a6970a8a?auto=format&fit=crop&w=400&q=80'],
-    deadlineAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-    createdAt: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-const INITIAL_TRANSACTIONS: WalletTransaction[] = [
-  {
-    id: 'tx-1',
-    userId: 'user-default',
-    type: 'ESCROW_RELEASE',
-    amount: 2500000,
-    lockedDelta: 0,
-    balanceAfter: 2500000,
-    lockedBalanceAfter: 0,
-    description: 'Nhận tiền bán Bàn làm việc gỗ thông Vintage (Mã đơn GM628192)',
-    createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
-  },
-  {
-    id: 'tx-0',
-    userId: 'user-default',
-    type: 'PAYOS_ESCROW_IN',
-    amount: 11500000,
-    lockedDelta: 0,
-    balanceAfter: 11500000,
-    lockedBalanceAfter: 0,
-    description: 'Thanh toán mua MacBook Air M1 2020 qua VietQR',
-    createdAt: new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString(),
-  },
-];
-
-const INITIAL_WITHDRAW_REQUESTS: WithdrawRequest[] = [
-  {
-    id: 'wd-sample-1',
-    userId: 'user-seller-2',
-    amount: 1500000,
-    bankName: 'Vietcombank (VCB)',
-    accountNo: '1012938475',
-    accountName: 'LE HOANG',
-    status: 'PENDING',
-    createdAt: new Date().toISOString(),
-  },
-];
-
 export function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>({
-    id: 'user-default',
-    email: 'nguyenvanan@gmail.com',
-    fullName: 'Nguyễn Văn An',
-    role: 'ADMIN',
-    balance: 2500000,
-    lockedBalance: 0,
-    createdAt: '2026-11-01T00:00:00.000Z',
-    updatedAt: '2026-11-01T00:00:00.000Z',
-  });
-
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<'CATALOG' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN'>('CATALOG');
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
-  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>(INITIAL_TRANSACTIONS);
-  const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequest[]>(INITIAL_WITHDRAW_REQUESTS);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
+  const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequest[]>([]);
   const [disputeModalOrder, setDisputeModalOrder] = useState<Order | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
@@ -250,7 +32,7 @@ export function App() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   // Active transaction tracker banner
-  const [activeOrder, setActiveOrder] = useState<Order>(SAMPLE_ORDER);
+  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [trackNode, setTrackNode] = useState<number>(1);
   const [livePaymentInfo, setLivePaymentInfo] = useState<{
     qrUrl: string;
@@ -260,55 +42,57 @@ export function App() {
     description: string;
   } | null>(null);
 
+  const loadUserData = async () => {
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      const [me, userOrders, wds] = await Promise.all([
+        apiClient.getMe(),
+        apiClient.getOrders(),
+        apiClient.getWithdrawals(),
+      ]);
+
+      if (me?.user) {
+        setCurrentUser(me.user);
+        setWalletTransactions(me.transactions || []);
+      }
+      if (userOrders) {
+        setOrders(userOrders);
+        const ongoing = userOrders.find(
+          (o) =>
+            o.status === 'ESCROW_HOLDING' ||
+            o.status === 'SHIPPING' ||
+            o.status === 'DELIVERED'
+        );
+        if (ongoing) {
+          setActiveOrder(ongoing);
+          setTrackNode(ongoing.status === 'DELIVERED' ? 2 : 1);
+        } else {
+          setActiveOrder(null);
+        }
+      }
+      if (wds) {
+        setWithdrawRequests(wds);
+      }
+    } catch {
+      // Token expired or invalid
+    }
+  };
+
   // Initial load from real Backend API
   useEffect(() => {
     let isMounted = true;
 
-    const initData = async () => {
-      const token = getAuthToken();
-      if (token) {
-        try {
-          const me = await apiClient.getMe();
-          if (isMounted && me?.user) {
-            setCurrentUser(me.user);
-            if (me.transactions?.length > 0) {
-              setWalletTransactions(me.transactions);
-            }
-          }
-        } catch {
-          // Token expired or invalid
-        }
-      }
+    apiClient
+      .getProducts()
+      .then((liveProds) => {
+        if (isMounted && liveProds) setProducts(liveProds);
+      })
+      .catch(() => {});
 
-      try {
-        const liveProds = await apiClient.getProducts();
-        if (isMounted && liveProds && liveProds.length > 0) {
-          setProducts(liveProds);
-        }
-      } catch {
-        // Backend offline fallback
-      }
-
-      try {
-        const liveOrders = await apiClient.getOrders();
-        if (isMounted && liveOrders && liveOrders.length > 0) {
-          setOrders(liveOrders);
-        }
-      } catch {
-        // Fallback
-      }
-
-      try {
-        const liveWds = await apiClient.getWithdrawals();
-        if (isMounted && liveWds && liveWds.length > 0) {
-          setWithdrawRequests(liveWds);
-        }
-      } catch {
-        // Fallback
-      }
-    };
-
-    initData();
+    if (getAuthToken()) {
+      loadUserData();
+    }
 
     return () => {
       isMounted = false;
@@ -327,403 +111,211 @@ export function App() {
   };
 
   const handleConfirmOrder = async () => {
+    if (!currentUser) {
+      setIsAuthModalOpen(true);
+      return;
+    }
     if (selectedProduct) {
       try {
-        const createdOrder = await apiClient.createOrder(selectedProduct.id);
-        setActiveOrder(createdOrder);
-        const link = await apiClient.createPaymentLink(createdOrder.id);
+        const created = await apiClient.createOrder(selectedProduct.id);
+        const newOrder: Order = {
+          id: created.id,
+          orderCode: created.orderCode,
+          productId: selectedProduct.id,
+          productTitle: selectedProduct.title,
+          productImageUrl: selectedProduct.imageUrls[0],
+          buyerId: currentUser.id,
+          sellerId: selectedProduct.sellerId,
+          sellerName: selectedProduct.sellerName,
+          amount: selectedProduct.price,
+          platformFee: Math.floor((selectedProduct.price * 5) / 100),
+          sellerNetAmount: selectedProduct.price - Math.floor((selectedProduct.price * 5) / 100),
+          status: 'PENDING_PAYMENT',
+          deadlineAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        setActiveOrder(newOrder);
+        setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
+
+        const link = await apiClient.createPaymentLink(created.id);
         if (link) {
           setLivePaymentInfo(link);
         }
-      } catch {
-        setActiveOrder({
-          ...activeOrder,
-          productId: selectedProduct.id,
-          productTitle: selectedProduct.title,
-          amount: selectedProduct.price,
-          orderCode: Math.floor(100000 + Math.random() * 900000),
-        });
+        setModalView('STATE_B');
+      } catch (err: unknown) {
+        alert(err instanceof Error ? err.message : 'Không thể tạo đơn hàng');
       }
     }
-    setModalView('STATE_B');
   };
 
   const handlePaidConfirmation = async () => {
     setTrackNode(1);
     setModalView('STATE_C');
-    try {
-      if (activeOrder?.id) {
+    if (activeOrder?.id) {
+      try {
         await apiClient.syncPayment(activeOrder.id);
-        const refreshedOrders = await apiClient.getOrders();
-        setOrders(refreshedOrders);
+        await loadUserData();
+      } catch {
+        // syncPayment will also be handled by webhook
       }
-    } catch {
-      // optimistic fallback
-      const newPaidOrder: Order = {
-        ...activeOrder,
-        status: 'ESCROW_HOLDING',
-        deadlineAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setOrders((prev) => [newPaidOrder, ...prev.filter((o) => o.id !== newPaidOrder.id)]);
     }
   };
 
-  const handleUpdateTrackingCode = (orderId: string, trackingCode: string) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              shippingTrackingCode: trackingCode,
-              status: 'SHIPPING',
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
+  const handleUpdateTrackingCode = async (orderId: string, trackingCode: string) => {
+    try {
+      await apiClient.shipOrder(orderId, trackingCode);
+      const refreshedOrders = await apiClient.getOrders();
+      setOrders(refreshedOrders);
+      alert('Đã cập nhật mã vận đơn! Đơn hàng đang trên đường giao.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể cập nhật mã vận đơn');
+    }
   };
 
-  const handleConfirmReceived = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              status: 'COMPLETED',
-              completedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-    alert('Đã xác nhận nhận hàng đúng mô tả! GudMarket đã chuyển tiền cho người bán.');
+  const handleMarkDelivered = async (orderId: string) => {
+    try {
+      await apiClient.markDelivered(orderId);
+      const refreshedOrders = await apiClient.getOrders();
+      setOrders(refreshedOrders);
+      const updated = refreshedOrders.find((o) => o.id === orderId);
+      if (updated && activeOrder?.id === orderId) setActiveOrder(updated);
+      alert('Đã cập nhật kiện hàng đã đến nơi! Bắt đầu đếm ngược 48 giờ kiểm tra hàng.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái');
+    }
+  };
+
+  const handleConfirmReceived = async (orderId: string) => {
+    try {
+      await apiClient.confirmDelivery(orderId);
+      await loadUserData();
+      if (activeOrder?.id === orderId) {
+        setTrackNode(2);
+      }
+      alert('Đã xác nhận nhận hàng đúng mô tả! Tiền đã được chuyển vào số dư ví của người bán.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể xác nhận nhận hàng');
+    }
   };
 
   const handleOpenDispute = (order: Order) => {
     setDisputeModalOrder(order);
   };
 
-  const handleSubmitDispute = (orderId: string, reason: string, evidenceUrls: string[]) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              status: 'DISPUTED',
-              disputeReason: reason,
-              buyerEvidenceUrls: evidenceUrls,
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-    alert('Đã gửi yêu cầu khiếu nại! Tiền của đơn hàng này đang được GudMarket bảo vệ an toàn.');
-  };
-
-  const handleSubmitReturnTracking = (orderId: string, returnCode: string) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              status: 'RETURNING',
-              returnTrackingCode: returnCode,
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-  };
-
-  const handleConfirmReturnReceived = (orderId: string) => {
-    const orderToRefund = orders.find((o) => o.id === orderId);
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              status: 'CLOSED_REFUNDED',
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-
-    if (orderToRefund && currentUser) {
-      const refundAmount = orderToRefund.amount;
-      const newBal = currentUser.balance + refundAmount;
-      setCurrentUser({
-        ...currentUser,
-        balance: newBal,
-      });
-
-      const newTx: WalletTransaction = {
-        id: 'tx-' + Date.now(),
-        userId: currentUser.id,
-        orderId: orderToRefund.id,
-        type: 'ESCROW_REFUND',
-        amount: refundAmount,
-        lockedDelta: 0,
-        balanceAfter: newBal,
-        lockedBalanceAfter: currentUser.lockedBalance,
-        description: `Hoàn tiền 100% đơn hàng GM${orderToRefund.orderCode} (Người bán đã nhận lại hàng)`,
-        createdAt: new Date().toISOString(),
-      };
-      setWalletTransactions((prev) => [newTx, ...prev]);
+  const handleSubmitDispute = async (orderId: string, reason: string, evidenceUrls: string[]) => {
+    try {
+      await apiClient.fileDispute(orderId, reason, evidenceUrls);
+      const refreshedOrders = await apiClient.getOrders();
+      setOrders(refreshedOrders);
+      setDisputeModalOrder(null);
+      alert('Đã gửi yêu cầu khiếu nại! Tiền của đơn hàng này đang được GudMarket bảo vệ an toàn.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể gửi khiếu nại');
     }
-
-    alert('Đã xác nhận nhận lại hàng thành công! Hệ thống đã hoàn tiền cho người mua.');
   };
 
-  const handleDisputeReturn = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              status: 'RETURN_DISPUTED',
-              updatedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-    alert('Đã ghi nhận báo cáo hàng trả bị hư hỏng/tráo đổi! Admin GudMarket sẽ trực tiếp kiểm tra và xử lý.');
+  const handleSubmitReturnTracking = async (orderId: string, returnCode: string) => {
+    try {
+      await apiClient.submitReturnTracking(orderId, returnCode);
+      const refreshedOrders = await apiClient.getOrders();
+      setOrders(refreshedOrders);
+      alert('Đã cập nhật mã vận đơn gửi trả hàng thành công!');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể cập nhật mã vận đơn trả hàng');
+    }
   };
 
-  const handleRequestWithdraw = (
+  const handleConfirmReturnReceived = async (orderId: string) => {
+    try {
+      await apiClient.confirmReturnReceived(orderId);
+      await loadUserData();
+      alert('Đã xác nhận nhận lại hàng thành công! Hệ thống đã hoàn tiền cho người mua.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể xác nhận nhận hàng trả');
+    }
+  };
+
+  const handleDisputeReturn = async (orderId: string) => {
+    const reason = prompt('Nhập lý do hàng trả bị hư hỏng hoặc tráo đổi:');
+    if (!reason?.trim()) return;
+    try {
+      await apiClient.disputeReturn(orderId, reason.trim());
+      const refreshedOrders = await apiClient.getOrders();
+      setOrders(refreshedOrders);
+      alert('Đã ghi nhận báo cáo hàng trả bị hư hỏng/tráo đổi! Admin GudMarket sẽ trực tiếp kiểm tra và xử lý.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể khiếu nại hàng trả');
+    }
+  };
+
+  const handleRequestWithdraw = async (
     amount: number,
     bankName: string,
     accountNo: string,
     accountName: string
   ) => {
-    if (!currentUser) return;
-    const newBal = currentUser.balance - amount;
-    const newLocked = currentUser.lockedBalance + amount;
-
-    setCurrentUser({
-      ...currentUser,
-      balance: newBal,
-      lockedBalance: newLocked,
-    });
-
-    const newRequest: WithdrawRequest = {
-      id: 'wd-' + Date.now(),
-      userId: currentUser.id,
-      amount,
-      bankName,
-      accountNo,
-      accountName,
-      status: 'PENDING',
-      createdAt: new Date().toISOString(),
-    };
-    setWithdrawRequests((prev) => [newRequest, ...prev]);
-
-    const newTx: WalletTransaction = {
-      id: 'tx-' + Date.now(),
-      userId: currentUser.id,
-      withdrawRequestId: newRequest.id,
-      type: 'WITHDRAW_LOCK',
-      amount: -amount,
-      lockedDelta: amount,
-      balanceAfter: newBal,
-      lockedBalanceAfter: newLocked,
-      description: `Tạo lệnh rút tiền về ${bankName} (${accountNo})`,
-      createdAt: new Date().toISOString(),
-    };
-    setWalletTransactions((prev) => [newTx, ...prev]);
+    try {
+      await apiClient.createWithdrawal({ amount, bankName, accountNo, accountName });
+      await loadUserData();
+      alert('Tạo yêu cầu rút tiền thành công! Admin sẽ duyệt và chuyển khoản cho bạn.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể tạo yêu cầu rút tiền');
+    }
   };
 
   // Admin Operations Handlers
-  const handleAdminApproveProduct = (productId: string) => {
-    apiClient.updateProductStatus(productId, 'AVAILABLE').catch(() => {});
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, status: 'AVAILABLE' } : p))
-    );
+  const handleAdminApproveProduct = async (productId: string) => {
+    try {
+      await apiClient.updateProductStatus(productId, 'AVAILABLE');
+      const refreshed = await apiClient.getProducts({ status: 'all' as any });
+      setProducts(refreshed);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể duyệt sản phẩm');
+    }
   };
 
-  const handleAdminRejectProduct = (productId: string) => {
-    apiClient.updateProductStatus(productId, 'REJECTED').catch(() => {});
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, status: 'REJECTED' } : p))
-    );
+  const handleAdminRejectProduct = async (productId: string) => {
+    try {
+      await apiClient.updateProductStatus(productId, 'REJECTED');
+      const refreshed = await apiClient.getProducts({ status: 'all' as any });
+      setProducts(refreshed);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể từ chối sản phẩm');
+    }
   };
 
-  const handleAdminResolveDispute = (
+  const handleAdminResolveDispute = async (
     orderId: string,
     decision: 'REFUND_BUYER' | 'PAY_SELLER' | 'REQUIRE_RETURN',
     note: string
   ) => {
-    apiClient.resolveDispute(orderId, decision, note).catch(() => {});
-    const targetOrder = orders.find((o) => o.id === orderId);
-    if (!targetOrder) return;
-
-    if (decision === 'REFUND_BUYER') {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: 'CLOSED_REFUNDED',
-                adminResolutionNote: note,
-                resolvedBy: currentUser?.fullName || 'Admin GudMarket',
-                updatedAt: new Date().toISOString(),
-              }
-            : o
-        )
-      );
-
-      if (currentUser) {
-        const refundAmt = targetOrder.amount;
-        const newBal = currentUser.balance + refundAmt;
-        setCurrentUser({ ...currentUser, balance: newBal });
-
-        const refundTx: WalletTransaction = {
-          id: 'tx-' + Date.now(),
-          userId: currentUser.id,
-          orderId: targetOrder.id,
-          type: 'ESCROW_REFUND',
-          amount: refundAmt,
-          lockedDelta: 0,
-          balanceAfter: newBal,
-          lockedBalanceAfter: currentUser.lockedBalance,
-          description: `Admin hoàn tiền 100% đơn hàng GM${targetOrder.orderCode}: ${note}`,
-          createdAt: new Date().toISOString(),
-        };
-        setWalletTransactions((prev) => [refundTx, ...prev]);
-      }
-    } else if (decision === 'PAY_SELLER') {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: 'COMPLETED',
-                adminResolutionNote: note,
-                resolvedBy: currentUser?.fullName || 'Admin GudMarket',
-                completedAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              }
-            : o
-        )
-      );
-
-      if (currentUser) {
-        const netAmt = targetOrder.sellerNetAmount;
-        const newBal = currentUser.balance + netAmt;
-        setCurrentUser({ ...currentUser, balance: newBal });
-
-        const releaseTx: WalletTransaction = {
-          id: 'tx-' + Date.now(),
-          userId: currentUser.id,
-          orderId: targetOrder.id,
-          type: 'ESCROW_RELEASE',
-          amount: netAmt,
-          lockedDelta: 0,
-          balanceAfter: newBal,
-          lockedBalanceAfter: currentUser.lockedBalance,
-          description: `Admin phán quyết chuyển tiền bán hàng GM${targetOrder.orderCode}: ${note}`,
-          createdAt: new Date().toISOString(),
-        };
-        setWalletTransactions((prev) => [releaseTx, ...prev]);
-      }
-    } else if (decision === 'REQUIRE_RETURN') {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status: 'RETURN_PENDING',
-                adminResolutionNote: note,
-                resolvedBy: currentUser?.fullName || 'Admin GudMarket',
-                updatedAt: new Date().toISOString(),
-              }
-            : o
-        )
-      );
+    try {
+      await apiClient.resolveDispute(orderId, decision, note);
+      await loadUserData();
+      alert('Đã xử lý phán quyết khiếu nại thành công!');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể giải quyết khiếu nại');
     }
   };
 
-  const handleAdminApproveWithdraw = (requestId: string) => {
-    apiClient.processWithdrawal(requestId, 'COMPLETED').catch(() => {});
-    const targetWd = withdrawRequests.find((w) => w.id === requestId);
-    if (!targetWd) return;
-
-    setWithdrawRequests((prev) =>
-      prev.map((w) =>
-        w.id === requestId
-          ? {
-              ...w,
-              status: 'COMPLETED',
-              processedAt: new Date().toISOString(),
-              processedBy: currentUser?.fullName || 'Admin',
-            }
-          : w
-      )
-    );
-
-    if (currentUser) {
-      const newLocked = Math.max(0, currentUser.lockedBalance - targetWd.amount);
-      setCurrentUser({ ...currentUser, lockedBalance: newLocked });
-
-      const completeTx: WalletTransaction = {
-        id: 'tx-' + Date.now(),
-        userId: currentUser.id,
-        withdrawRequestId: targetWd.id,
-        type: 'WITHDRAW_COMPLETE',
-        amount: 0,
-        lockedDelta: -targetWd.amount,
-        balanceAfter: currentUser.balance,
-        lockedBalanceAfter: newLocked,
-        description: `Admin xác nhận chuyển tiền VietQR thành công (${targetWd.bankName} - ${targetWd.accountNo})`,
-        createdAt: new Date().toISOString(),
-      };
-      setWalletTransactions((prev) => [completeTx, ...prev]);
+  const handleAdminApproveWithdraw = async (requestId: string) => {
+    try {
+      await apiClient.processWithdrawal(requestId, 'COMPLETED');
+      await loadUserData();
+      alert('Đã duyệt yêu cầu rút tiền thành công!');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể duyệt rút tiền');
     }
   };
 
-  const handleAdminRejectWithdraw = (requestId: string, reason?: string) => {
-    apiClient.processWithdrawal(requestId, 'REJECTED', reason).catch(() => {});
-    const targetWd = withdrawRequests.find((w) => w.id === requestId);
-    if (!targetWd) return;
-
-    setWithdrawRequests((prev) =>
-      prev.map((w) =>
-        w.id === requestId
-          ? {
-              ...w,
-              status: 'REJECTED',
-              adminNote: reason || 'Từ chối rút tiền',
-              processedAt: new Date().toISOString(),
-              processedBy: currentUser?.fullName || 'Admin',
-            }
-          : w
-      )
-    );
-
-    if (currentUser) {
-      const newBal = currentUser.balance + targetWd.amount;
-      const newLocked = Math.max(0, currentUser.lockedBalance - targetWd.amount);
-      setCurrentUser({
-        ...currentUser,
-        balance: newBal,
-        lockedBalance: newLocked,
-      });
-
-      const unlockTx: WalletTransaction = {
-        id: 'tx-' + Date.now(),
-        userId: currentUser.id,
-        withdrawRequestId: targetWd.id,
-        type: 'WITHDRAW_REJECT_UNLOCK',
-        amount: targetWd.amount,
-        lockedDelta: -targetWd.amount,
-        balanceAfter: newBal,
-        lockedBalanceAfter: newLocked,
-        description: `Lệnh rút tiền bị từ chối: ${reason || 'Sai thông tin ngân hàng'}. Đã hoàn lại số dư.`,
-        createdAt: new Date().toISOString(),
-      };
-      setWalletTransactions((prev) => [unlockTx, ...prev]);
+  const handleAdminRejectWithdraw = async (requestId: string, reason?: string) => {
+    try {
+      await apiClient.processWithdrawal(requestId, 'REJECTED', reason);
+      await loadUserData();
+      alert('Đã từ chối yêu cầu rút tiền và hoàn lại số dư.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể từ chối rút tiền');
     }
   };
 
@@ -742,42 +334,32 @@ export function App() {
   }) => {
     try {
       const created = await apiClient.createProduct(data);
-      setProducts([created, ...products]);
+      setProducts((prev) => [created, ...prev]);
       alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
-    } catch {
-      const newProduct: Product = {
-        id: 'prod-' + Date.now(),
-        sellerId: currentUser?.id || 'anonymous',
-        sellerName: currentUser?.fullName || 'Người bán',
-        sellerLocation: data.location,
-        title: data.title,
-        description: data.description,
-        price: data.price,
-        imageUrls: data.imageUrls,
-        status: 'AVAILABLE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      setProducts([newProduct, ...products]);
-      alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Đăng bán thất bại');
     }
   };
 
   const handleToggleListingStatus = async (productId: string, newStatus: ProductStatus) => {
     try {
       await apiClient.updateProductStatus(productId, newStatus);
-    } catch {
-      // fallback
+      setProducts((prev) =>
+        prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item))
+      );
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Không thể thay đổi trạng thái');
     }
-    setProducts((prev) =>
-      prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item))
-    );
   };
 
   const handleLogout = () => {
     setAuthToken(null);
     setCurrentUser(null);
+    setOrders([]);
+    setWalletTransactions([]);
+    setWithdrawRequests([]);
+    setActiveOrder(null);
+    setCurrentView('CATALOG');
   };
 
   return (
@@ -972,7 +554,7 @@ export function App() {
         ) : currentView === 'ORDERS' ? (
           <OrdersView
             orders={orders}
-            currentUserId={currentUser?.id || 'user-default'}
+            currentUserId={currentUser?.id || ''}
             onBackToMarketplace={() => setCurrentView('CATALOG')}
             onUpdateTrackingCode={handleUpdateTrackingCode}
             onConfirmReceived={handleConfirmReceived}
@@ -980,6 +562,7 @@ export function App() {
             onSubmitReturnTracking={handleSubmitReturnTracking}
             onConfirmReturnReceived={handleConfirmReturnReceived}
             onDisputeReturn={handleDisputeReturn}
+            onMarkDelivered={handleMarkDelivered}
           />
         ) : currentView === 'WALLET' && currentUser ? (
           <WalletView
@@ -1075,55 +658,61 @@ export function App() {
             {/* PRODUCT LISTING SECTION */}
             <section className="order-1 lg:order-2 lg:col-span-9 space-y-4">
               {/* Active Escrow Banner (State C Widget from template) */}
-              <div className="bg-white border border-zinc-200/80 border-l-4 border-l-emerald-600 rounded-xl p-4 shadow-xs text-zinc-900 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                        <span>{ORDER_STATUS_LABELS[activeOrder.status].label}</span>
+              {activeOrder && (
+                <div className="bg-white border border-zinc-200/80 border-l-4 border-l-emerald-600 rounded-xl p-4 shadow-xs text-zinc-900 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                          <span>{ORDER_STATUS_LABELS[activeOrder.status]?.label || activeOrder.status}</span>
+                        </span>
+                        <span className="text-zinc-400" aria-hidden="true">·</span>
+                        <span className="font-medium text-zinc-600">
+                          Mã đơn <strong className="font-semibold text-zinc-900 tabular-nums">GM{activeOrder.orderCode}</strong>
+                        </span>
+                      </div>
+                      <p className="text-sm sm:text-base font-semibold text-zinc-900 text-balance">
+                        GudMarket đang giữ hộ <span className="text-emerald-700 font-bold tabular-nums">{formatCurrency(activeOrder.amount)}</span> cho {activeOrder.productTitle}
+                      </p>
+                    </div>
+
+                    <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1.5 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-zinc-100 flex-shrink-0">
+                      <span className="text-[11px] font-medium text-zinc-500">
+                        {activeOrder.status === 'DELIVERED' ? 'Thời gian kiểm tra hàng 48h' : 'Thời gian để người bán gửi hàng'}
                       </span>
-                      <span className="text-zinc-400" aria-hidden="true">·</span>
-                      <span className="font-medium text-zinc-600">
-                        Mã đơn <strong className="font-semibold text-zinc-900 tabular-nums">GM{activeOrder.orderCode}</strong>
+                      <span className="text-base font-semibold text-zinc-900 tabular-nums">
+                        {activeOrder.deadlineAt ? new Date(activeOrder.deadlineAt).toLocaleString('vi-VN') : 'Đang xử lý'}
                       </span>
                     </div>
-                    <p className="text-sm sm:text-base font-semibold text-zinc-900 text-balance">
-                      GudMarket đang giữ hộ <span className="text-emerald-700 font-bold tabular-nums">{formatCurrency(activeOrder.amount)}</span> cho {activeOrder.productTitle}
-                    </p>
                   </div>
 
-                  <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1.5 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-zinc-100 flex-shrink-0">
-                    <span className="text-[11px] font-medium text-zinc-500">Thời gian để người bán gửi hàng</span>
-                    <span className="text-base font-semibold text-zinc-900 tabular-nums">71:58:42</span>
-                  </div>
-                </div>
-
-                {/* Precision 3-Node Stepper */}
-                <div className="pt-3 border-t border-zinc-100">
-                  <div className="relative h-10 flex items-center">
-                    <div className="w-full mx-[16.666%] h-2 bg-zinc-100 rounded-full overflow-hidden" aria-hidden="true">
-                      <div
-                        className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                        style={{ width: trackNode === 0 ? '0%' : trackNode === 1 ? '50%' : '100%' }}
-                      />
+                  {/* Precision 3-Node Stepper */}
+                  <div className="pt-3 border-t border-zinc-100">
+                    <div className="relative h-10 flex items-center">
+                      <div className="w-full mx-[16.666%] h-2 bg-zinc-100 rounded-full overflow-hidden" aria-hidden="true">
+                        <div
+                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                          style={{ width: trackNode === 0 ? '0%' : trackNode === 1 ? '50%' : '100%' }}
+                        />
+                      </div>
+                      <span
+                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 bg-emerald-700 text-white text-sm font-bold px-3.5 py-1.5 rounded-full shadow-md ring-4 ring-emerald-50 tabular-nums whitespace-nowrap transition-all duration-500 leading-none"
+                        style={{
+                          left: trackNode === 0 ? '16.666%' : trackNode === 1 ? '50%' : '83.333%',
+                        }}
+                      >
+                        {formatCurrency(activeOrder.amount)}
+                      </span>
                     </div>
-                    <span
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 bg-emerald-700 text-white text-sm font-bold px-3.5 py-1.5 rounded-full shadow-md ring-4 ring-emerald-50 tabular-nums whitespace-nowrap transition-all duration-500 leading-none"
-                      style={{
-                        left: trackNode === 0 ? '16.666%' : trackNode === 1 ? '50%' : '83.333%',
-                      }}
-                    >
-                      {formatCurrency(activeOrder.amount)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 mt-2 text-center text-xs">
-                    <span className={trackNode === 0 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Bạn thanh toán</span>
-                    <span className={trackNode === 1 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>GudMarket giữ hộ</span>
-                    <span className={trackNode === 2 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Người bán nhận tiền</span>
+                    <div className="grid grid-cols-3 mt-2 text-center text-xs">
+                      <span className={trackNode === 0 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Bạn thanh toán</span>
+                      <span className={trackNode === 1 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>GudMarket giữ hộ</span>
+                      <span className={trackNode === 2 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Người bán nhận tiền</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* Single-row Catalog Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -1252,7 +841,10 @@ export function App() {
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
-        onSuccess={(user) => setCurrentUser(user)}
+        onSuccess={(user) => {
+          setCurrentUser(user);
+          loadUserData();
+        }}
       />
 
       {/* Create Listing Modal */}
@@ -1397,7 +989,7 @@ export function App() {
             )}
 
             {/* STATE B */}
-            {modalView === 'STATE_B' && (
+            {modalView === 'STATE_B' && activeOrder && (
               <section className="flex-1 min-h-0 flex flex-col">
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
                   <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
@@ -1492,7 +1084,7 @@ export function App() {
             )}
 
             {/* STATE C */}
-            {modalView === 'STATE_C' && (
+            {modalView === 'STATE_C' && activeOrder && (
               <section className="flex-1 min-h-0 flex flex-col">
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
                   <div className="space-y-1.5">

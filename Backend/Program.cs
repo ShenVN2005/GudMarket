@@ -17,6 +17,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Load local secrets if present (ignored by git)
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
+// Configure Dapper to map snake_case column names to PascalCase properties
+Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
+
 // 1. Database Connection (NpgsqlDataSource & IDbConnection for Dapper)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Host=localhost;Port=5432;Database=gudmarket_db;Username=appuser;Password=REDACTED_DB_PASSWORD";
@@ -103,16 +106,18 @@ try
         var sql = await File.ReadAllTextAsync(initSqlPath);
         await db.ExecuteAsync(sql);
 
-        // Root Admin: admin@admin.com / password: admin
-        var adminPasswordHash = BCrypt.Net.BCrypt.HashPassword("admin");
+        // Root Admin: admin@admin.com / password: REDACTED_ADMIN_PASSWORD
+        var adminPasswordHash = BCrypt.Net.BCrypt.HashPassword("REDACTED_ADMIN_PASSWORD");
         var standardUserHash = BCrypt.Net.BCrypt.HashPassword("123456");
+
         await db.ExecuteAsync(@"
+            DELETE FROM Users WHERE email = 'admin@gudmarket.local';
+
             INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
             VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @AdminHash, 'Quản trị viên Hệ thống', 'ADMIN', 10000000, 0)
-            ON CONFLICT (email) DO UPDATE SET password_hash = @AdminHash, role = 'ADMIN';
+            ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @AdminHash, role = 'ADMIN';
 
             UPDATE Users SET password_hash = @UserHash WHERE email IN ('nguyenvanan@gmail.com', 'tranminh@gmail.com');
-            DELETE FROM Users WHERE email = 'admin@gudmarket.local';
         ", new { AdminHash = adminPasswordHash, UserHash = standardUserHash });
         app.Logger.LogInformation("Database schema and seed data initialized successfully.");
     }
