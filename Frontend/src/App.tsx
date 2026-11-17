@@ -1,8 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { Product, Order, User, ProductStatus, WalletTransaction, WithdrawRequest } from './api/types';
 import { formatCurrency } from './api/types';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
-import { AuthModal } from './components/AuthModal';
 import { CreateListingModal } from './components/CreateListingModal';
 import { DisputeModal } from './components/DisputeModal';
 import { CountdownTimer } from './components/CountdownTimer';
@@ -13,24 +12,108 @@ import { MyListingsView } from './pages/MyListingsView';
 import { OrdersView } from './pages/OrdersView';
 import { WalletView } from './pages/WalletView';
 import { AdminDashboardView } from './pages/AdminDashboardView';
+import { AuthPage } from './pages/AuthPage';
 import { apiClient, setAuthToken, getAuthToken } from './api/client';
+import { buildProductPath, extractIdFromSlug } from './utils/url';
+
+type ViewMode = 'CATALOG' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN' | 'LOGIN' | 'REGISTER';
+
+const VIEW_TO_PATH: Record<ViewMode, string> = {
+  CATALOG: '/',
+  ORDERS: '/don-hang',
+  WALLET: '/vi',
+  MY_LISTINGS: '/tin-cua-toi',
+  ADMIN: '/quan-tri',
+  LOGIN: '/dang-nhap',
+  REGISTER: '/dang-ky',
+};
+
+const PROTECTED_VIEWS: ViewMode[] = ['ORDERS', 'WALLET', 'MY_LISTINGS', 'ADMIN'];
+
+function parseLocation(pathname = window.location.pathname, search = window.location.search) {
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+  let view: ViewMode = 'CATALOG';
+  let productSlugId: string | null = null;
+  let isCheckoutPath = false;
+
+  if (cleanPath === '/don-hang') view = 'ORDERS';
+  else if (cleanPath === '/vi') view = 'WALLET';
+  else if (cleanPath === '/tin-cua-toi') view = 'MY_LISTINGS';
+  else if (cleanPath === '/quan-tri') view = 'ADMIN';
+  else if (cleanPath === '/dang-nhap') view = 'LOGIN';
+  else if (cleanPath === '/dang-ky') view = 'REGISTER';
+  else if (cleanPath.startsWith('/san-pham/')) {
+    productSlugId = decodeURIComponent(cleanPath.slice('/san-pham/'.length));
+  } else if (cleanPath.startsWith('/thanh-toan/')) {
+    productSlugId = decodeURIComponent(cleanPath.slice('/thanh-toan/'.length));
+    isCheckoutPath = true;
+  }
+
+  const rawSort = params.get('sort') || 'newest';
+  const sortBy: 'newest' | 'price_asc' | 'price_desc' =
+    rawSort === 'price_asc' || rawSort === 'price_desc' ? rawSort : 'newest';
+  const condParam = params.get('condition');
+  const selectedConditions = condParam
+    ? condParam.split(',').filter(Boolean)
+    : ['like_new', 'good'];
+
+  return {
+    view,
+    productSlugId,
+    isCheckoutPath,
+    redirect: params.get('redirect') || undefined,
+    filters: {
+      searchTerm: params.get('q') || '',
+      activeCategory: params.get('category') || 'all',
+      selectedLocation: params.get('location') || 'all',
+      selectedConditions,
+      sortBy,
+    },
+  };
+}
+
+function buildCatalogQueryString(filters: {
+  searchTerm: string;
+  activeCategory: string;
+  selectedLocation: string;
+  selectedConditions: string[];
+  sortBy: 'newest' | 'price_asc' | 'price_desc';
+}) {
+  const params = new URLSearchParams();
+  if (filters.searchTerm.trim()) params.set('q', filters.searchTerm.trim());
+  if (filters.activeCategory !== 'all') params.set('category', filters.activeCategory);
+  if (filters.selectedLocation !== 'all' && filters.selectedLocation !== '') {
+    params.set('location', filters.selectedLocation);
+  }
+  const isDefaultConditions =
+    filters.selectedConditions.length === 2 &&
+    filters.selectedConditions.includes('like_new') &&
+    filters.selectedConditions.includes('good');
+  if (!isDefaultConditions && filters.selectedConditions.length > 0) {
+    params.set('condition', filters.selectedConditions.join(','));
+  }
+  if (filters.sortBy !== 'newest') params.set('sort', filters.sortBy);
+  return params.toString();
+}
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [currentView, setCurrentView] = useState<'CATALOG' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN'>('CATALOG');
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [currentView, setCurrentView] = useState<ViewMode>(() => parseLocation().view);
+  const [redirectParam, setRedirectParam] = useState<string | undefined>(() => parseLocation().redirect);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequest[]>([]);
   const [disputeModalOrder, setDisputeModalOrder] = useState<Order | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [activeCategory, setActiveCategory] = useState('all');
-  const [selectedLocation, setSelectedLocation] = useState('all');
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(['like_new', 'good']);
-  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
+  const [searchTerm, setSearchTerm] = useState(() => parseLocation().filters.searchTerm);
+  const [activeCategory, setActiveCategory] = useState(() => parseLocation().filters.activeCategory);
+  const [selectedLocation, setSelectedLocation] = useState(() => parseLocation().filters.selectedLocation);
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(() => parseLocation().filters.selectedConditions);
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>(() => parseLocation().filters.sortBy);
 
   // Modals
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
   const [modalView, setModalView] = useState<'NONE' | 'STATE_A' | 'STATE_B' | 'STATE_C'>('NONE');
@@ -55,9 +138,131 @@ export function App() {
     description: string;
   } | null>(null);
 
-  const loadUserData = async () => {
+  const productsRef = useRef<Product[]>(products);
+  const currentUserRef = useRef<User | null>(currentUser);
+  const modalViewRef = useRef(modalView);
+
+  useEffect(() => {
+    productsRef.current = products;
+  }, [products]);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  useEffect(() => {
+    modalViewRef.current = modalView;
+  }, [modalView]);
+
+  const applyProductModal = useCallback((p: Product, options?: { pushHistory?: boolean; overrideUser?: User | null }) => {
+    setSelectedProduct(p);
+    const activeUser = options?.overrideUser !== undefined ? options.overrideUser : currentUserRef.current;
+    if (activeUser) {
+      setRecipientName((prev) => prev || activeUser.fullName || '');
+      setRecipientPhone((prev) => prev || '0901 234 567');
+      setShippingAddress((prev) => prev || 'Số 1 Đại Cồ Việt, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội');
+    }
+    setPaymentMethod('VIETQR');
+    setModalView('STATE_A');
+    if (options?.pushHistory !== false) {
+      const targetPath = buildProductPath(p);
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
+  }, []);
+
+  const syncRouteFromLocation = useCallback((overrideUser?: User | null) => {
+    const urlObj = new URL(window.location.href);
+    const parsed = parseLocation(urlObj.pathname, urlObj.search);
+    const activeUser = overrideUser !== undefined ? overrideUser : currentUserRef.current;
+
+    if ((PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) && !getAuthToken() && !activeUser) {
+      const loginPath = `/dang-nhap?redirect=${encodeURIComponent(urlObj.pathname + urlObj.search)}`;
+      window.history.replaceState(null, '', loginPath);
+      setCurrentView('LOGIN');
+      setRedirectParam(urlObj.pathname + urlObj.search);
+      setModalView('NONE');
+      return;
+    }
+
+    if (parsed.view === 'ADMIN' && activeUser && activeUser.role !== 'ADMIN') {
+      window.history.replaceState(null, '', '/');
+      setCurrentView('CATALOG');
+      setModalView('NONE');
+      return;
+    }
+
+    setCurrentView(parsed.view);
+    setRedirectParam(parsed.redirect);
+
+    if (parsed.view === 'CATALOG' && !parsed.productSlugId) {
+      setSearchTerm(parsed.filters.searchTerm);
+      setActiveCategory(parsed.filters.activeCategory);
+      setSelectedLocation(parsed.filters.selectedLocation);
+      setSelectedConditions(parsed.filters.selectedConditions);
+      setSortBy(parsed.filters.sortBy);
+      setModalView('NONE');
+      return;
+    }
+
+    if (parsed.productSlugId) {
+      const targetId = extractIdFromSlug(parsed.productSlugId);
+      const matched = productsRef.current.find((p) => p.id === targetId);
+      if (matched) {
+        applyProductModal(matched, { pushHistory: false, overrideUser: activeUser });
+      }
+    } else {
+      setModalView('NONE');
+    }
+  }, [applyProductModal]);
+
+  const navigateTo = useCallback((path: string, replace = false, overrideUser?: User | null) => {
+    const currentFull = window.location.pathname + window.location.search;
+    if (currentFull !== path) {
+      window.history[replace ? 'replaceState' : 'pushState'](null, '', path);
+    }
+    syncRouteFromLocation(overrideUser);
+  }, [syncRouteFromLocation]);
+
+  const navigateView = (view: ViewMode, replace = false) => {
+    if (view === 'CATALOG') {
+      const qs = buildCatalogQueryString({
+        searchTerm,
+        activeCategory,
+        selectedLocation,
+        selectedConditions,
+        sortBy,
+      });
+      navigateTo(qs ? `/?${qs}` : '/', replace);
+      return;
+    }
+    navigateTo(VIEW_TO_PATH[view], replace);
+  };
+
+  const closeProductModal = () => {
+    setModalView('NONE');
+    if (
+      window.location.pathname.startsWith('/san-pham/') ||
+      window.location.pathname.startsWith('/thanh-toan/')
+    ) {
+      const qs = buildCatalogQueryString({
+        searchTerm,
+        activeCategory,
+        selectedLocation,
+        selectedConditions,
+        sortBy,
+      });
+      window.history.pushState(null, '', qs ? `/?${qs}` : '/');
+    }
+  };
+
+  const loadUserData = useCallback(async () => {
     const token = getAuthToken();
-    if (!token) return;
+    if (!token) {
+      setIsAuthLoading(false);
+      return;
+    }
     try {
       const [me, userOrders, wds] = await Promise.all([
         apiClient.getMe(),
@@ -67,7 +272,12 @@ export function App() {
 
       if (me?.user) {
         setCurrentUser(me.user);
+        currentUserRef.current = me.user;
         setWalletTransactions(me.transactions || []);
+        const parsed = parseLocation();
+        if (parsed.view === 'ADMIN' && me.user.role !== 'ADMIN') {
+          navigateTo('/', true, me.user);
+        }
       }
       if (userOrders) {
         setOrders(userOrders);
@@ -88,11 +298,23 @@ export function App() {
         setWithdrawRequests(wds);
       }
     } catch {
-      // Token expired or invalid
+      setAuthToken(null);
+      setCurrentUser(null);
+      currentUserRef.current = null;
+      const parsed = parseLocation();
+      if (PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) {
+        navigateTo(
+          `/dang-nhap?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+          true,
+          null
+        );
+      }
+    } finally {
+      setIsAuthLoading(false);
     }
-  };
+  }, [navigateTo]);
 
-  // Initial load from real Backend API
+  // Initial load from real Backend API + focus/popstate routing sync
   useEffect(() => {
     let isMounted = true;
 
@@ -100,7 +322,21 @@ export function App() {
       apiClient
         .getProducts({ status: 'all' })
         .then((liveProds) => {
-          if (isMounted && liveProds) setProducts(liveProds);
+          if (!isMounted || !liveProds) return;
+          setProducts(liveProds);
+          productsRef.current = liveProds;
+          const parsed = parseLocation();
+          if (parsed.productSlugId && modalViewRef.current === 'NONE') {
+            const targetId = extractIdFromSlug(parsed.productSlugId);
+            const matched = liveProds.find((p) => p.id === targetId);
+            if (matched) {
+              if (parsed.isCheckoutPath && !getAuthToken() && !currentUserRef.current) {
+                navigateTo(`/dang-nhap?redirect=${encodeURIComponent(window.location.pathname)}`, true);
+              } else {
+                applyProductModal(matched, { pushHistory: false });
+              }
+            }
+          }
         })
         .catch(() => {});
 
@@ -108,17 +344,57 @@ export function App() {
         loadUserData();
       } else {
         setCurrentUser(null);
+        currentUserRef.current = null;
+        setIsAuthLoading(false);
+        const parsed = parseLocation();
+        if (PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) {
+          navigateTo(
+            `/dang-nhap?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+            true,
+            null
+          );
+        }
       }
+    };
+
+    const handlePopState = () => {
+      syncRouteFromLocation();
     };
 
     refreshTabSession();
     window.addEventListener('focus', refreshTabSession);
+    window.addEventListener('popstate', handlePopState);
 
     return () => {
       isMounted = false;
       window.removeEventListener('focus', refreshTabSession);
+      window.removeEventListener('popstate', handlePopState);
     };
-  }, []);
+  }, [applyProductModal, loadUserData, navigateTo, syncRouteFromLocation]);
+
+  // Sync catalog filters to URL query params when on '/'
+  useEffect(() => {
+    if (
+      currentView !== 'CATALOG' ||
+      modalView !== 'NONE' ||
+      window.location.pathname.startsWith('/san-pham/') ||
+      window.location.pathname.startsWith('/thanh-toan/')
+    ) {
+      return;
+    }
+
+    const qs = buildCatalogQueryString({
+      searchTerm,
+      activeCategory,
+      selectedLocation,
+      selectedConditions,
+      sortBy,
+    });
+    const target = qs ? `/?${qs}` : '/';
+    if (window.location.pathname + window.location.search !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  }, [currentView, modalView, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
 
   const availableProducts = useMemo(
     () => products.filter((p) => p.status === 'AVAILABLE'),
@@ -174,14 +450,7 @@ export function App() {
   }, [products, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
 
   const openProductDetail = (p: Product) => {
-    setSelectedProduct(p);
-    if (currentUser) {
-      if (!recipientName) setRecipientName(currentUser.fullName || '');
-      if (!recipientPhone) setRecipientPhone('0901 234 567');
-      if (!shippingAddress) setShippingAddress('Số 1 Đại Cồ Việt, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội');
-    }
-    setPaymentMethod('VIETQR');
-    setModalView('STATE_A');
+    applyProductModal(p, { pushHistory: true });
   };
 
   // Auto-polling payOS payment status every 3s while in STATE_B
@@ -203,11 +472,13 @@ export function App() {
     }, 3000);
 
     return () => clearInterval(intervalId);
-  }, [modalView, activeOrder?.id]);
+  }, [modalView, activeOrder?.id, loadUserData]);
 
   const handleConfirmOrder = async () => {
     if (!currentUser) {
-      setIsAuthModalOpen(true);
+      const targetRedirect = selectedProduct ? `/thanh-toan/${selectedProduct.id}` : '/';
+      setModalView('NONE');
+      navigateTo(`/dang-nhap?redirect=${encodeURIComponent(targetRedirect)}`);
       return;
     }
     if (!selectedProduct) return;
@@ -494,11 +765,15 @@ export function App() {
   const handleLogout = () => {
     setAuthToken(null);
     setCurrentUser(null);
+    currentUserRef.current = null;
     setOrders([]);
     setWalletTransactions([]);
     setWithdrawRequests([]);
     setActiveOrder(null);
-    setCurrentView('CATALOG');
+    setRecipientName('');
+    setRecipientPhone('');
+    setShippingAddress('');
+    navigateView('CATALOG');
   };
 
   return (
@@ -526,7 +801,7 @@ export function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-0 sm:h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-6">
           <button
             type="button"
-            onClick={() => setCurrentView('CATALOG')}
+            onClick={() => navigateView('CATALOG')}
             className="flex items-center gap-2.5 flex-shrink-0 rounded-lg cursor-pointer"
           >
             <span className="w-7 h-7 rounded-lg bg-zinc-900 text-white text-xs font-bold inline-flex items-center justify-center tracking-tight">
@@ -575,7 +850,7 @@ export function App() {
               <>
                 <button
                   type="button"
-                  onClick={() => setCurrentView('WALLET')}
+                  onClick={() => navigateView('WALLET')}
                   aria-label="Xem ví GudMarket"
                   className={`inline-flex h-9 px-3 items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     currentView === 'WALLET'
@@ -590,7 +865,7 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCurrentView('ORDERS')}
+                  onClick={() => navigateView('ORDERS')}
                   className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                     currentView === 'ORDERS' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
                   }`}
@@ -642,11 +917,6 @@ export function App() {
                     >
                       {currentUser.fullName.split(' ').slice(-1)[0]}
                     </span>
-                    {currentUser.role === 'ADMIN' && (
-                      <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-700 text-white leading-none">
-                        ADMIN
-                      </span>
-                    )}
                     <svg
                       width="13"
                       height="13"
@@ -665,17 +935,17 @@ export function App() {
                     isOpen={isUserMenuOpen}
                     onClose={() => setIsUserMenuOpen(false)}
                     onLogout={handleLogout}
-                    onOpenAccount={() => setCurrentView('WALLET')}
-                    onOpenMyOrders={() => setCurrentView('ORDERS')}
-                    onOpenMyListings={() => setCurrentView('MY_LISTINGS')}
-                    onOpenAdmin={() => setCurrentView('ADMIN')}
+                    onOpenAccount={() => navigateView('WALLET')}
+                    onOpenMyOrders={() => navigateView('ORDERS')}
+                    onOpenMyListings={() => navigateView('MY_LISTINGS')}
+                    onOpenAdmin={() => navigateView('ADMIN')}
                   />
                 </div>
               </>
             ) : (
               <button
                 type="button"
-                onClick={() => setIsAuthModalOpen(true)}
+                onClick={() => navigateView('LOGIN')}
                 className="h-9 px-4 text-xs font-medium text-zinc-900 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors cursor-pointer"
               >
                 Đăng nhập / Đăng ký
@@ -687,7 +957,29 @@ export function App() {
 
       {/* 3. MAIN BODY */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1 w-full">
-        {currentView === 'MY_LISTINGS' ? (
+        {PROTECTED_VIEWS.includes(currentView) && isAuthLoading ? (
+          <div className="py-16 text-center text-sm text-zinc-500">
+            Đang tải dữ liệu tài khoản...
+          </div>
+        ) : currentView === 'LOGIN' || currentView === 'REGISTER' ? (
+          <AuthPage
+            mode={currentView}
+            redirectUrl={redirectParam}
+            onSwitchMode={(newMode) => {
+              const target = newMode === 'LOGIN' ? '/dang-nhap' : '/dang-ky';
+              const suffix = redirectParam ? `?redirect=${encodeURIComponent(redirectParam)}` : '';
+              navigateTo(`${target}${suffix}`);
+            }}
+            onSuccess={(user, redirectTo) => {
+              setCurrentUser(user);
+              currentUserRef.current = user;
+              setIsAuthLoading(false);
+              loadUserData();
+              navigateTo(redirectTo || '/', true, user);
+            }}
+            onBackToCatalog={() => navigateView('CATALOG')}
+          />
+        ) : currentView === 'MY_LISTINGS' ? (
           <MyListingsView
             listings={products.filter((p) => p.sellerId === currentUser?.id || p.sellerName === currentUser?.fullName)}
             onOpenCreateModal={() => setIsCreateListingOpen(true)}
@@ -697,7 +989,7 @@ export function App() {
           <OrdersView
             orders={orders}
             currentUserId={currentUser?.id || ''}
-            onBackToMarketplace={() => setCurrentView('CATALOG')}
+            onBackToMarketplace={() => navigateView('CATALOG')}
             onUpdateTrackingCode={handleUpdateTrackingCode}
             onConfirmReceived={handleConfirmReceived}
             onRequestDispute={handleOpenDispute}
@@ -712,7 +1004,7 @@ export function App() {
             user={currentUser}
             transactions={walletTransactions}
             withdrawRequests={withdrawRequests}
-            onBackToMarketplace={() => setCurrentView('CATALOG')}
+            onBackToMarketplace={() => navigateView('CATALOG')}
             onRequestWithdraw={handleRequestWithdraw}
           />
         ) : currentView === 'ADMIN' ? (
@@ -725,7 +1017,7 @@ export function App() {
             onResolveDispute={handleAdminResolveDispute}
             onApproveWithdraw={handleAdminApproveWithdraw}
             onRejectWithdraw={handleAdminRejectWithdraw}
-            onBackToMarketplace={() => setCurrentView('CATALOG')}
+            onBackToMarketplace={() => navigateView('CATALOG')}
           />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
@@ -962,16 +1254,6 @@ export function App() {
         )}
       </main>
 
-      {/* Auth Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onSuccess={(user) => {
-          setCurrentUser(user);
-          loadUserData();
-        }}
-      />
-
       {/* Create Listing Modal */}
       <CreateListingModal
         isOpen={isCreateListingOpen}
@@ -992,7 +1274,7 @@ export function App() {
               </h2>
               <button
                 type="button"
-                onClick={() => setModalView('NONE')}
+                onClick={closeProductModal}
                 aria-label="Đóng cửa sổ"
                 className="h-8 w-8 -mr-1 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors cursor-pointer"
               >
@@ -1348,7 +1630,7 @@ export function App() {
                 <div className="p-4 border-t border-zinc-200/80 bg-zinc-50/50 flex-shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setModalView('NONE')}
+                    onClick={closeProductModal}
                     className="h-11 px-4 text-sm font-medium text-zinc-700 bg-white border border-zinc-200/80 hover:bg-zinc-100 rounded-xl transition-colors cursor-pointer"
                   >
                     Đóng &amp; Xem ngoài trang
@@ -1357,7 +1639,7 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setModalView('NONE');
-                      setCurrentView('ORDERS');
+                      navigateView('ORDERS');
                     }}
                     className="h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer"
                   >

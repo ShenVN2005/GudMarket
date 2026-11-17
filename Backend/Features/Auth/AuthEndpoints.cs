@@ -100,8 +100,8 @@ public static class AuthEndpoints
                     await db.ExecuteAsync(@"
                         DELETE FROM Users WHERE email = 'admin@gudmarket.local';
                         INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
-                        VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @Hash, 'Quản trị viên Hệ thống', 'ADMIN', 10000000, 0)
-                        ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @Hash, role = 'ADMIN';
+                        VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @Hash, 'Admin', 'ADMIN', 10000000, 0)
+                        ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @Hash, full_name = 'Admin', role = 'ADMIN';
                     ", new { Hash = adminHash });
 
                     userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
@@ -128,10 +128,17 @@ public static class AuthEndpoints
             if (!isPasswordValid)
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
 
+            string fullName = (string)userRecord.full_name;
+            if ((string)userRecord.email == "admin@admin.com" && fullName == "Quản trị viên Hệ thống")
+            {
+                await db.ExecuteAsync("UPDATE Users SET full_name = 'Admin' WHERE email = 'admin@admin.com'");
+                fullName = "Admin";
+            }
+
             var user = new UserDto(
                 (Guid)userRecord.id,
                 (string)userRecord.email,
-                (string)userRecord.full_name,
+                fullName,
                 (string)userRecord.role,
                 (long)userRecord.balance,
                 (long)userRecord.locked_balance,

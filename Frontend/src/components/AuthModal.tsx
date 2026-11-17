@@ -58,7 +58,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
       <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl border border-zinc-200/80 overflow-hidden text-zinc-900">
         <div className="flex items-center justify-between px-5 h-14 border-b border-zinc-100">
           <h2 className="font-semibold text-sm text-zinc-900">

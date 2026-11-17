@@ -119,8 +119,8 @@ try
             DELETE FROM Users WHERE email = 'admin@gudmarket.local';
 
             INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
-            VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @AdminHash, 'Quản trị viên Hệ thống', 'ADMIN', 10000000, 0)
-            ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @AdminHash, role = 'ADMIN';
+            VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @AdminHash, 'Admin', 'ADMIN', 10000000, 0)
+            ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @AdminHash, full_name = 'Admin', role = 'ADMIN';
 
             UPDATE Users SET password_hash = @UserHash WHERE email IN ('nguyenvanan@gmail.com', 'tranminh@gmail.com');
         ", new { AdminHash = adminPasswordHash, UserHash = standardUserHash });
