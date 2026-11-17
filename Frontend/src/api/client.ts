@@ -12,14 +12,15 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api'
 const TOKEN_KEY = 'gudmarket_token';
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
 export function setAuthToken(token: string | null): void {
+  localStorage.removeItem(TOKEN_KEY);
   if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(TOKEN_KEY, token);
   } else {
-    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
   }
 }
 
@@ -79,7 +80,7 @@ export const apiClient = {
   },
 
   // 2. Products
-  getProducts(params?: { status?: ProductStatus; search?: string }) {
+  getProducts(params?: { status?: ProductStatus | 'all'; search?: string }) {
     const query = new URLSearchParams();
     if (params?.status) query.set('status', params.status);
     if (params?.search) query.set('search', params.search);

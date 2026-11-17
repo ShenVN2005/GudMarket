@@ -96,19 +96,27 @@ export function App() {
   useEffect(() => {
     let isMounted = true;
 
-    apiClient
-      .getProducts()
-      .then((liveProds) => {
-        if (isMounted && liveProds) setProducts(liveProds);
-      })
-      .catch(() => {});
+    const refreshTabSession = () => {
+      apiClient
+        .getProducts({ status: 'all' })
+        .then((liveProds) => {
+          if (isMounted && liveProds) setProducts(liveProds);
+        })
+        .catch(() => {});
 
-    if (getAuthToken()) {
-      loadUserData();
-    }
+      if (getAuthToken()) {
+        loadUserData();
+      } else {
+        setCurrentUser(null);
+      }
+    };
+
+    refreshTabSession();
+    window.addEventListener('focus', refreshTabSession);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('focus', refreshTabSession);
     };
   }, []);
 
@@ -397,7 +405,7 @@ export function App() {
   const handleAdminApproveProduct = async (productId: string) => {
     try {
       await apiClient.updateProductStatus(productId, 'AVAILABLE');
-      const refreshed = await apiClient.getProducts({ status: 'all' as any });
+      const refreshed = await apiClient.getProducts({ status: 'all' });
       setProducts(refreshed);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Không thể duyệt sản phẩm');
@@ -407,7 +415,7 @@ export function App() {
   const handleAdminRejectProduct = async (productId: string) => {
     try {
       await apiClient.updateProductStatus(productId, 'REJECTED');
-      const refreshed = await apiClient.getProducts({ status: 'all' as any });
+      const refreshed = await apiClient.getProducts({ status: 'all' });
       setProducts(refreshed);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Không thể từ chối sản phẩm');
@@ -582,15 +590,6 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCurrentView('MY_LISTINGS')}
-                  className={`h-9 px-3 inline-flex items-center text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
-                    currentView === 'MY_LISTINGS' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
-                  }`}
-                >
-                  Tin của tôi
-                </button>
-                <button
-                  type="button"
                   onClick={() => setCurrentView('ORDERS')}
                   className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                     currentView === 'ORDERS' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
@@ -609,30 +608,6 @@ export function App() {
                     </span>
                   )}
                 </button>
-                {currentUser.role === 'ADMIN' && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentView('ADMIN')}
-                    className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer border ${
-                      currentView === 'ADMIN'
-                        ? 'bg-emerald-800 text-white border-emerald-800'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-200/80 hover:bg-emerald-100'
-                    }`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                    <span>Quản trị sàn</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsCreateListingOpen(true)}
-                  className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs transition-colors cursor-pointer"
-                >
-                  <svg width="15" height="15" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth="2.2" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                  </svg>
-                  <span>Đăng bán</span>
-                </button>
 
                 {/* User Avatar Pill with Dropdown Panel */}
                 <div className="relative">
@@ -640,9 +615,17 @@ export function App() {
                     type="button"
                     onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                     aria-label="Menu tài khoản"
-                    className="h-9 px-2.5 rounded-xl flex items-center gap-2 hover:bg-zinc-100 transition-colors cursor-pointer border border-zinc-200/80"
+                    className={`h-9 px-2.5 rounded-xl flex items-center gap-2 transition-colors cursor-pointer border ${
+                      currentUser.role === 'ADMIN'
+                        ? 'bg-emerald-50 border-emerald-300/90 hover:bg-emerald-100/80 text-emerald-950'
+                        : 'border-zinc-200/80 hover:bg-zinc-100 text-zinc-900'
+                    }`}
                   >
-                    <div className="w-6 h-6 rounded-full bg-zinc-900 text-white text-xs font-bold flex items-center justify-center">
+                    <div
+                      className={`w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center ${
+                        currentUser.role === 'ADMIN' ? 'bg-emerald-700' : 'bg-zinc-900'
+                      }`}
+                    >
                       {currentUser.fullName
                         ? currentUser.fullName
                             .split(' ')
@@ -652,10 +635,27 @@ export function App() {
                             .toUpperCase()
                         : 'U'}
                     </div>
-                    <span className="hidden sm:inline text-sm font-semibold text-zinc-900 max-w-[100px] truncate">
+                    <span
+                      className={`hidden sm:inline text-sm font-semibold max-w-[100px] truncate ${
+                        currentUser.role === 'ADMIN' ? 'text-emerald-950' : 'text-zinc-900'
+                      }`}
+                    >
                       {currentUser.fullName.split(' ').slice(-1)[0]}
                     </span>
-                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" className="text-zinc-400">
+                    {currentUser.role === 'ADMIN' && (
+                      <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-700 text-white leading-none">
+                        ADMIN
+                      </span>
+                    )}
+                    <svg
+                      width="13"
+                      height="13"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth="2.5"
+                      stroke="currentColor"
+                      className={currentUser.role === 'ADMIN' ? 'text-emerald-700' : 'text-zinc-400'}
+                    >
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
                     </svg>
                   </button>
