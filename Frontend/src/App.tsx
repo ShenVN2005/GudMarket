@@ -1221,27 +1221,24 @@ export function App() {
                             )}
                           </div>
 
-                          <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
-                            <div className="space-y-1">
-                              <h2 className="text-xs sm:text-[13px] font-medium text-zinc-900 line-clamp-2 leading-snug min-h-[2.4em]">
-                                <button
-                                  type="button"
-                                  onClick={() => openProductDetail(p)}
-                                  className="text-left after:absolute after:inset-0 cursor-pointer"
-                                >
-                                  {p.title}
-                                </button>
-                              </h2>
-                              <p
-                                className={`text-sm sm:text-base font-bold tabular-nums ${
-                                  isSold ? 'line-through text-zinc-400' : 'text-emerald-700'
-                                }`}
+                          <div className="p-2.5 flex flex-col gap-1.5">
+                            <h2 className="text-xs leading-4 h-8 sm:text-sm sm:leading-5 sm:h-10 font-medium text-zinc-900 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => openProductDetail(p)}
+                                className="block w-full text-left line-clamp-2 after:absolute after:inset-0 cursor-pointer"
                               >
-                                {formatCurrency(p.price)}
-                              </p>
-                            </div>
-
-                            <div className="pt-1 flex items-center justify-between gap-1.5 text-[11px] text-zinc-500">
+                                {p.title}
+                              </button>
+                            </h2>
+                            <p
+                              className={`text-sm sm:text-base font-bold tabular-nums leading-tight ${
+                                isSold ? 'line-through text-zinc-400' : 'text-emerald-700'
+                              }`}
+                            >
+                              {formatCurrency(p.price)}
+                            </p>
+                            <div className="pt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-zinc-500">
                               <span className="flex-shrink-0 tabular-nums">
                                 {conditionText} · {shortDate}
                               </span>
