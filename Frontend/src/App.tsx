@@ -4,7 +4,6 @@ import { formatCurrency } from './api/types';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { CreateListingModal } from './components/CreateListingModal';
 import { DisputeModal } from './components/DisputeModal';
-import { CountdownTimer } from './components/CountdownTimer';
 import { UserMenuDropdown } from './components/UserMenuDropdown';
 import { SearchableLocationSelect } from './components/SearchableLocationSelect';
 import { removeVietnameseTones } from './constants/locations';
@@ -14,14 +13,25 @@ import { WalletView } from './pages/WalletView';
 import { AdminDashboardView } from './pages/AdminDashboardView';
 import { AuthPage } from './pages/AuthPage';
 import { ProductDetailView } from './pages/ProductDetailView';
+import { CheckoutView } from './pages/CheckoutView';
 import { apiClient, setAuthToken, getAuthToken } from './api/client';
 import { buildProductPath, extractIdFromSlug } from './utils/url';
 
-type ViewMode = 'CATALOG' | 'PRODUCT_DETAIL' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN' | 'LOGIN' | 'REGISTER';
+type ViewMode =
+  | 'CATALOG'
+  | 'PRODUCT_DETAIL'
+  | 'CHECKOUT'
+  | 'MY_LISTINGS'
+  | 'ORDERS'
+  | 'WALLET'
+  | 'ADMIN'
+  | 'LOGIN'
+  | 'REGISTER';
 
 const VIEW_TO_PATH: Record<ViewMode, string> = {
   CATALOG: '/',
   PRODUCT_DETAIL: '/',
+  CHECKOUT: '/',
   ORDERS: '/don-hang',
   WALLET: '/vi',
   MY_LISTINGS: '/tin-cua-toi',
@@ -30,14 +40,13 @@ const VIEW_TO_PATH: Record<ViewMode, string> = {
   REGISTER: '/dang-ky',
 };
 
-const PROTECTED_VIEWS: ViewMode[] = ['ORDERS', 'WALLET', 'MY_LISTINGS', 'ADMIN'];
+const PROTECTED_VIEWS: ViewMode[] = ['CHECKOUT', 'ORDERS', 'WALLET', 'MY_LISTINGS', 'ADMIN'];
 
 function parseLocation(pathname = window.location.pathname, search = window.location.search) {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
   let view: ViewMode = 'CATALOG';
   let productSlugId: string | null = null;
-  let isCheckoutPath = false;
 
   if (cleanPath === '/don-hang') view = 'ORDERS';
   else if (cleanPath === '/vi') view = 'WALLET';
@@ -49,8 +58,8 @@ function parseLocation(pathname = window.location.pathname, search = window.loca
     view = 'PRODUCT_DETAIL';
     productSlugId = decodeURIComponent(cleanPath.slice('/san-pham/'.length));
   } else if (cleanPath.startsWith('/thanh-toan/')) {
+    view = 'CHECKOUT';
     productSlugId = decodeURIComponent(cleanPath.slice('/thanh-toan/'.length));
-    isCheckoutPath = true;
   }
 
   const rawSort = params.get('sort') || 'newest';
@@ -64,7 +73,7 @@ function parseLocation(pathname = window.location.pathname, search = window.loca
   return {
     view,
     productSlugId,
-    isCheckoutPath,
+    orderId: params.get('orderId') || undefined,
     redirect: params.get('redirect') || undefined,
     filters: {
       searchTerm: params.get('q') || '',
@@ -108,6 +117,7 @@ export function App() {
     const parsed = parseLocation();
     return parsed.productSlugId ? extractIdFromSlug(parsed.productSlugId) : null;
   });
+  const [checkoutOrderId, setCheckoutOrderId] = useState<string | undefined>(() => parseLocation().orderId);
   const [redirectParam, setRedirectParam] = useState<string | undefined>(() => parseLocation().redirect);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -123,112 +133,45 @@ export function App() {
   // Modals
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
-  const [modalView, setModalView] = useState<'NONE' | 'STATE_A' | 'STATE_B' | 'STATE_C'>('NONE');
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
-  // Checkout inputs & Payment state
-  const [recipientName, setRecipientName] = useState('');
-  const [recipientPhone, setRecipientPhone] = useState('');
-  const [shippingAddress, setShippingAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'VIETQR' | 'WALLET'>('VIETQR');
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-
-  // Active transaction tracker banner
-  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
-  const [trackNode, setTrackNode] = useState<number>(1);
-  const [livePaymentInfo, setLivePaymentInfo] = useState<{
-    qrUrl: string;
-    bankName: string;
-    accountNumber: string;
-    accountName: string;
-    description: string;
-  } | null>(null);
-
-  const productsRef = useRef<Product[]>(products);
   const currentUserRef = useRef<User | null>(currentUser);
-  const modalViewRef = useRef(modalView);
-
-  useEffect(() => {
-    productsRef.current = products;
-  }, [products]);
 
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
-
-  useEffect(() => {
-    modalViewRef.current = modalView;
-  }, [modalView]);
-
-  const applyProductModal = useCallback((p: Product, options?: { pushHistory?: boolean; overrideUser?: User | null }) => {
-    setSelectedProduct(p);
-    const activeUser = options?.overrideUser !== undefined ? options.overrideUser : currentUserRef.current;
-    if (activeUser) {
-      setRecipientName((prev) => prev || activeUser.fullName || '');
-      setRecipientPhone((prev) => prev || '0901 234 567');
-      setShippingAddress((prev) => prev || 'Số 1 Đại Cồ Việt, Phường Bách Khoa, Quận Hai Bà Trưng, Hà Nội');
-    }
-    setPaymentMethod('VIETQR');
-    setModalView('STATE_A');
-    if (options?.pushHistory !== false) {
-      const targetPath = buildProductPath(p);
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState(null, '', targetPath);
-      }
-    }
-  }, []);
 
   const syncRouteFromLocation = useCallback((overrideUser?: User | null) => {
     const urlObj = new URL(window.location.href);
     const parsed = parseLocation(urlObj.pathname, urlObj.search);
     const activeUser = overrideUser !== undefined ? overrideUser : currentUserRef.current;
 
-    if ((PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) && !getAuthToken() && !activeUser) {
+    if (PROTECTED_VIEWS.includes(parsed.view) && !getAuthToken() && !activeUser) {
       const loginPath = `/dang-nhap?redirect=${encodeURIComponent(urlObj.pathname + urlObj.search)}`;
       window.history.replaceState(null, '', loginPath);
       setCurrentView('LOGIN');
       setRedirectParam(urlObj.pathname + urlObj.search);
-      setModalView('NONE');
       return;
     }
 
     if (parsed.view === 'ADMIN' && activeUser && activeUser.role !== 'ADMIN') {
       window.history.replaceState(null, '', '/');
       setCurrentView('CATALOG');
-      setModalView('NONE');
       return;
     }
 
     setCurrentView(parsed.view);
     setActiveProductId(parsed.productSlugId ? extractIdFromSlug(parsed.productSlugId) : null);
+    setCheckoutOrderId(parsed.orderId);
     setRedirectParam(parsed.redirect);
 
-    if (parsed.view === 'PRODUCT_DETAIL') {
-      setModalView('NONE');
-      return;
-    }
-
-    if (parsed.view === 'CATALOG' && !parsed.productSlugId) {
+    if (parsed.view === 'CATALOG') {
       setSearchTerm(parsed.filters.searchTerm);
       setActiveCategory(parsed.filters.activeCategory);
       setSelectedLocation(parsed.filters.selectedLocation);
       setSelectedConditions(parsed.filters.selectedConditions);
       setSortBy(parsed.filters.sortBy);
-      setModalView('NONE');
-      return;
     }
-
-    if (parsed.isCheckoutPath && parsed.productSlugId) {
-      const targetId = extractIdFromSlug(parsed.productSlugId);
-      const matched = productsRef.current.find((p) => p.id === targetId);
-      if (matched) {
-        applyProductModal(matched, { pushHistory: false, overrideUser: activeUser });
-      }
-    } else {
-      setModalView('NONE');
-    }
-  }, [applyProductModal]);
+  }, []);
 
   const navigateTo = useCallback((path: string, replace = false, overrideUser?: User | null) => {
     const currentFull = window.location.pathname + window.location.search;
@@ -251,23 +194,6 @@ export function App() {
       return;
     }
     navigateTo(VIEW_TO_PATH[view], replace);
-  };
-
-  const closeProductModal = () => {
-    setModalView('NONE');
-    if (
-      window.location.pathname.startsWith('/san-pham/') ||
-      window.location.pathname.startsWith('/thanh-toan/')
-    ) {
-      const qs = buildCatalogQueryString({
-        searchTerm,
-        activeCategory,
-        selectedLocation,
-        selectedConditions,
-        sortBy,
-      });
-      window.history.pushState(null, '', qs ? `/?${qs}` : '/');
-    }
   };
 
   const loadUserData = useCallback(async () => {
@@ -294,18 +220,6 @@ export function App() {
       }
       if (userOrders) {
         setOrders(userOrders);
-        const ongoing = userOrders.find(
-          (o) =>
-            o.status === 'ESCROW_HOLDING' ||
-            o.status === 'SHIPPING' ||
-            o.status === 'DELIVERED'
-        );
-        if (ongoing) {
-          setActiveOrder(ongoing);
-          setTrackNode(ongoing.status === 'DELIVERED' ? 2 : 1);
-        } else {
-          setActiveOrder(null);
-        }
       }
       if (wds) {
         setWithdrawRequests(wds);
@@ -315,7 +229,7 @@ export function App() {
       setCurrentUser(null);
       currentUserRef.current = null;
       const parsed = parseLocation();
-      if (PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) {
+      if (PROTECTED_VIEWS.includes(parsed.view)) {
         navigateTo(
           `/dang-nhap?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
           true,
@@ -335,21 +249,7 @@ export function App() {
       apiClient
         .getProducts({ status: 'all' })
         .then((liveProds) => {
-          if (!isMounted || !liveProds) return;
-          setProducts(liveProds);
-          productsRef.current = liveProds;
-          const parsed = parseLocation();
-          if (parsed.isCheckoutPath && parsed.productSlugId && modalViewRef.current === 'NONE') {
-            const targetId = extractIdFromSlug(parsed.productSlugId);
-            const matched = liveProds.find((p) => p.id === targetId);
-            if (matched) {
-              if (!getAuthToken() && !currentUserRef.current) {
-                navigateTo(`/dang-nhap?redirect=${encodeURIComponent(window.location.pathname)}`, true);
-              } else {
-                applyProductModal(matched, { pushHistory: false });
-              }
-            }
-          }
+          if (isMounted && liveProds) setProducts(liveProds);
         })
         .catch(() => {});
 
@@ -360,7 +260,7 @@ export function App() {
         currentUserRef.current = null;
         setIsAuthLoading(false);
         const parsed = parseLocation();
-        if (PROTECTED_VIEWS.includes(parsed.view) || parsed.isCheckoutPath) {
+        if (PROTECTED_VIEWS.includes(parsed.view)) {
           navigateTo(
             `/dang-nhap?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
             true,
@@ -383,16 +283,11 @@ export function App() {
       window.removeEventListener('focus', refreshTabSession);
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [applyProductModal, loadUserData, navigateTo, syncRouteFromLocation]);
+  }, [loadUserData, navigateTo, syncRouteFromLocation]);
 
   // Sync catalog filters to URL query params when on '/'
   useEffect(() => {
-    if (
-      currentView !== 'CATALOG' ||
-      modalView !== 'NONE' ||
-      window.location.pathname.startsWith('/san-pham/') ||
-      window.location.pathname.startsWith('/thanh-toan/')
-    ) {
+    if (currentView !== 'CATALOG') {
       return;
     }
 
@@ -407,7 +302,7 @@ export function App() {
     if (window.location.pathname + window.location.search !== target) {
       window.history.replaceState(null, '', target);
     }
-  }, [currentView, modalView, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
+  }, [currentView, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
 
   const availableProducts = useMemo(
     () => products.filter((p) => p.status === 'AVAILABLE'),
@@ -471,113 +366,7 @@ export function App() {
       navigateTo(`/dang-nhap?redirect=${encodeURIComponent(`/thanh-toan/${p.id}`)}`);
       return;
     }
-    window.history.pushState(null, '', `/thanh-toan/${p.id}`);
-    setActiveProductId(p.id);
-    applyProductModal(p, { pushHistory: false });
-  };
-
-  // Auto-polling payOS payment status every 3s while in STATE_B
-  useEffect(() => {
-    if (modalView !== 'STATE_B' || !activeOrder?.id) return;
-
-    const intervalId = setInterval(async () => {
-      try {
-        const synced = await apiClient.syncPayment(activeOrder.id);
-        if (synced && (synced.status === 'ESCROW_HOLDING' || synced.status === 'COMPLETED')) {
-          setActiveOrder(synced);
-          setTrackNode(1);
-          setModalView('STATE_C');
-          await loadUserData();
-        }
-      } catch {
-        // Polling error ignored
-      }
-    }, 3000);
-
-    return () => clearInterval(intervalId);
-  }, [modalView, activeOrder?.id, loadUserData]);
-
-  const handleConfirmOrder = async () => {
-    if (!currentUser) {
-      const targetRedirect = selectedProduct ? `/thanh-toan/${selectedProduct.id}` : '/';
-      setModalView('NONE');
-      navigateTo(`/dang-nhap?redirect=${encodeURIComponent(targetRedirect)}`);
-      return;
-    }
-    if (!selectedProduct) return;
-
-    if (!recipientName.trim() || !recipientPhone.trim() || !shippingAddress.trim()) {
-      alert('Vui lòng nhập đầy đủ thông tin nhận hàng (Họ tên, SĐT, Địa chỉ)!');
-      return;
-    }
-
-    setIsProcessingPayment(true);
-    try {
-      const created = await apiClient.createOrder(selectedProduct.id, {
-        recipientName: recipientName.trim(),
-        recipientPhone: recipientPhone.trim(),
-        shippingAddress: shippingAddress.trim(),
-      });
-
-      const newOrder: Order = {
-        id: created.id,
-        orderCode: created.orderCode,
-        productId: selectedProduct.id,
-        productTitle: selectedProduct.title,
-        productImageUrl: selectedProduct.imageUrls[0],
-        buyerId: currentUser.id,
-        sellerId: selectedProduct.sellerId,
-        sellerName: selectedProduct.sellerName,
-        recipientName: recipientName.trim(),
-        recipientPhone: recipientPhone.trim(),
-        shippingAddress: shippingAddress.trim(),
-        amount: selectedProduct.price,
-        platformFee: Math.floor((selectedProduct.price * 5) / 100),
-        sellerNetAmount: selectedProduct.price - Math.floor((selectedProduct.price * 5) / 100),
-        status: 'PENDING_PAYMENT',
-        deadlineAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      if (paymentMethod === 'WALLET') {
-        // Pay immediately using internal wallet balance (atomic CTE)
-        await apiClient.payWithWallet(created.id);
-        newOrder.status = 'ESCROW_HOLDING';
-        newOrder.deadlineAt = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
-        setActiveOrder(newOrder);
-        setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-        setTrackNode(1);
-        setModalView('STATE_C');
-        await loadUserData();
-      } else {
-        // VietQR flow
-        setActiveOrder(newOrder);
-        setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-        const link = await apiClient.createPaymentLink(created.id);
-        if (link) {
-          setLivePaymentInfo(link);
-        }
-        setModalView('STATE_B');
-      }
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Không thể thực hiện đơn hàng');
-    } finally {
-      setIsProcessingPayment(false);
-    }
-  };
-
-  const handlePaidConfirmation = async () => {
-    setTrackNode(1);
-    setModalView('STATE_C');
-    if (activeOrder?.id) {
-      try {
-        await apiClient.syncPayment(activeOrder.id);
-        await loadUserData();
-      } catch {
-        // syncPayment will also be handled by webhook
-      }
-    }
+    navigateTo(`/thanh-toan/${p.id}`);
   };
 
   const handleUpdateTrackingCode = async (orderId: string, trackingCode: string) => {
@@ -609,8 +398,6 @@ export function App() {
       await apiClient.markDelivered(orderId, evidenceUrls);
       const refreshedOrders = await apiClient.getOrders();
       setOrders(refreshedOrders);
-      const updated = refreshedOrders.find((o) => o.id === orderId);
-      if (updated && activeOrder?.id === orderId) setActiveOrder(updated);
       alert('Đã xác nhận kiện hàng phát tới nơi! Bắt đầu đếm ngược 48 giờ kiểm tra hàng.');
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái');
@@ -621,9 +408,6 @@ export function App() {
     try {
       await apiClient.confirmDelivery(orderId);
       await loadUserData();
-      if (activeOrder?.id === orderId) {
-        setTrackNode(2);
-      }
       alert('Đã xác nhận nhận hàng đúng mô tả! Tiền đã được chuyển vào số dư ví của người bán.');
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Không thể xác nhận nhận hàng');
@@ -750,12 +534,6 @@ export function App() {
     }
   };
 
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopyFeedback(label);
-    setTimeout(() => setCopyFeedback(null), 1500);
-  };
-
   const handleCreateProduct = async (data: {
     title: string;
     description: string;
@@ -792,10 +570,6 @@ export function App() {
     setOrders([]);
     setWalletTransactions([]);
     setWithdrawRequests([]);
-    setActiveOrder(null);
-    setRecipientName('');
-    setRecipientPhone('');
-    setShippingAddress('');
     navigateView('CATALOG');
   };
 
@@ -1023,6 +797,23 @@ export function App() {
             onBuyProduct={handleBuyProduct}
             onOpenMyListings={() => navigateView('MY_LISTINGS')}
           />
+        ) : currentView === 'CHECKOUT' && activeProductId && currentUser ? (
+          <CheckoutView
+            key={`${activeProductId}-${checkoutOrderId || 'new'}`}
+            productId={activeProductId}
+            orderId={checkoutOrderId}
+            initialProduct={products.find((p) => p.id === activeProductId) || null}
+            existingOrder={checkoutOrderId ? orders.find((o) => o.id === checkoutOrderId) || null : null}
+            currentUser={currentUser}
+            onBackToProduct={(prod) => {
+              const targetProd = prod || products.find((p) => p.id === activeProductId);
+              if (targetProd) navigateTo(buildProductPath(targetProd));
+              else navigateView('CATALOG');
+            }}
+            onOpenOrders={() => navigateView('ORDERS')}
+            onBackToMarketplace={() => navigateView('CATALOG')}
+            onOrderUpdated={loadUserData}
+          />
         ) : currentView === 'MY_LISTINGS' ? (
           <MyListingsView
             listings={products.filter((p) => p.sellerId === currentUser?.id || p.sellerName === currentUser?.fullName)}
@@ -1037,6 +828,7 @@ export function App() {
             onUpdateTrackingCode={handleUpdateTrackingCode}
             onConfirmReceived={handleConfirmReceived}
             onRequestDispute={handleOpenDispute}
+            onPayOrder={(order) => navigateTo(`/thanh-toan/${order.productId}?orderId=${order.id}`)}
             onSubmitReturnTracking={handleSubmitReturnTracking}
             onConfirmReturnReceived={handleConfirmReturnReceived}
             onDisputeReturn={handleDisputeReturn}
@@ -1064,7 +856,131 @@ export function App() {
             onBackToMarketplace={() => navigateView('CATALOG')}
           />
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="space-y-6">
+            {/* Hero Section (hidden when searching) */}
+            {searchTerm.trim() === '' && (
+              <section className="rounded-2xl bg-zinc-900 text-white p-6 sm:p-8 border border-zinc-800 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <div className="lg:col-span-7 space-y-4">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                    An toàn C2C · Giữ tiền hộ 48 giờ
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-balance">
+                    Mua bán đồ cũ an tâm, kiểm hàng 48h mới trả tiền.
+                  </h1>
+                  <p className="text-sm text-zinc-300 leading-relaxed max-w-xl">
+                    GudMarket giữ hộ 100% tiền thanh toán trên sàn. Bạn nhận hàng, kiểm tra thực tế trong 48 giờ — đúng mô tả mới chuyển tiền cho người bán, sai mô tả hoàn tiền 100%.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('catalog-listing')?.scrollIntoView({ behavior: 'smooth' })}
+                      className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Khám phá tin đăng
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
+                      className="h-10 px-5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      + Đăng bán đồ cũ
+                    </button>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-2.5">
+                  {[
+                    {
+                      step: '1. Chuyển tiền vào sàn giữ hộ',
+                      desc: 'Thanh toán qua VietQR hoặc số dư ví, tiền được khóa an toàn.',
+                    },
+                    {
+                      step: '2. Nhận & kiểm tra hàng 48h',
+                      desc: 'Thoải mái kiểm tra ngoại hình, chức năng món đồ tại nhà.',
+                    },
+                    {
+                      step: '3. Đúng mô tả mới giải ngân',
+                      desc: 'Xác nhận hài lòng mới chuyển tiền; sai mô tả hoàn tiền 100%.',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.step}
+                      className="bg-zinc-800/80 border border-zinc-700/80 rounded-xl p-3.5 space-y-0.5"
+                    >
+                      <p className="text-xs font-semibold text-emerald-300">{item.step}</p>
+                      <p className="text-xs text-zinc-300">{item.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Quick Category Strip */}
+            <section aria-label="Danh mục nhanh">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {[
+                  {
+                    id: 'tech',
+                    name: 'Đồ điện tử & Công nghệ',
+                    iconPath: 'M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25',
+                  },
+                  {
+                    id: 'furniture',
+                    name: 'Nội thất & Bàn ghế',
+                    iconPath: 'M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z',
+                  },
+                  {
+                    id: 'kitchen',
+                    name: 'Đồ gia dụng & Nhà bếp',
+                    iconPath: 'M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z',
+                  },
+                  {
+                    id: 'fashion',
+                    name: 'Thời trang & Phụ kiện',
+                    iconPath: 'M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z',
+                  },
+                  {
+                    id: 'camera',
+                    name: 'Máy ảnh & Sưu tầm',
+                    iconPath: 'M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z',
+                  },
+                ].map((cat) => {
+                  const active = activeCategory === cat.id;
+                  const count = availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setActiveCategory(active ? 'all' : cat.id)}
+                      className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
+                          : 'bg-white hover:bg-zinc-50 text-zinc-800 border-zinc-200/80'
+                      }`}
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                          active ? 'bg-zinc-800 text-emerald-300' : 'bg-zinc-100 text-zinc-600'
+                        }`}
+                      >
+                        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" d={cat.iconPath} />
+                        </svg>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-semibold truncate">{cat.name}</span>
+                        <span className={`block text-[11px] tabular-nums ${active ? 'text-zinc-300' : 'text-zinc-500'}`}>
+                          {count} tin đăng
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <div id="catalog-listing" className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* FILTER SIDEBAR */}
             <aside aria-label="Bộ lọc sản phẩm" className="order-2 lg:order-1 lg:col-span-3 space-y-6">
               <div>
@@ -1172,7 +1088,7 @@ export function App() {
             <section className="order-1 lg:order-2 lg:col-span-9 space-y-4">
               {/* Single-row Catalog Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <h1 className="text-xl font-semibold text-zinc-900 tracking-tight">Tin đăng mới nhất</h1>
+                <h2 className="text-xl font-semibold text-zinc-900 tracking-tight">Tin đăng mới nhất</h2>
                 <div className="flex items-center gap-2 text-xs">
                   <label htmlFor="sort-by" className="text-zinc-500 font-medium">Sắp xếp:</label>
                   <select
@@ -1186,30 +1102,6 @@ export function App() {
                     <option value="price_desc">Giá cao đến thấp</option>
                   </select>
                 </div>
-              </div>
-
-              {/* 3-Step Escrow Horizontal Info Strip */}
-              <div className="bg-white border border-zinc-200/80 rounded-lg px-4 py-2.5 text-xs text-zinc-600 flex flex-wrap items-center justify-between gap-y-2 gap-x-4">
-                <div className="flex items-center gap-2 font-medium text-zinc-900">
-                  <span className="w-2 h-2 rounded-full bg-emerald-600 flex-shrink-0" aria-hidden="true" />
-                  <span>Mua sắm an toàn cùng GudMarket:</span>
-                </div>
-                <ol className="flex flex-wrap items-center gap-y-1 gap-x-4 flex-1 text-xs text-zinc-600">
-                  <li className="flex items-center gap-1.5">
-                    <span className="font-semibold text-emerald-700 tabular-nums">1.</span>
-                    <span>GudMarket giữ tiền hộ bạn</span>
-                  </li>
-                  <li className="text-zinc-300 hidden sm:inline" aria-hidden="true">·</li>
-                  <li className="flex items-center gap-1.5">
-                    <span className="font-semibold text-emerald-700 tabular-nums">2.</span>
-                    <span>Nhận hàng và kiểm tra thoải mái trong 48 giờ</span>
-                  </li>
-                  <li className="text-zinc-300 hidden sm:inline" aria-hidden="true">·</li>
-                  <li className="flex items-center gap-1.5">
-                    <span className="font-semibold text-emerald-700 tabular-nums">3.</span>
-                    <span>Đúng mô tả mới chuyển tiền; sai mô tả được hoàn tiền</span>
-                  </li>
-                </ol>
               </div>
 
               {/* Product Cards Grid */}
@@ -1291,6 +1183,7 @@ export function App() {
                 })}
               </div>
             </section>
+            </div>
           </div>
         )}
       </main>
@@ -1301,397 +1194,6 @@ export function App() {
         onClose={() => setIsCreateListingOpen(false)}
         onSubmit={handleCreateProduct}
       />
-
-      {/* 4. MODALS (STATE A, STATE B, STATE C) */}
-      {modalView !== 'NONE' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
-          <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white sm:rounded-2xl shadow-xl sm:border border-zinc-200/80 overflow-hidden text-zinc-900">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-zinc-200/80 flex-shrink-0">
-              <h2 className="font-semibold text-sm text-zinc-900 truncate">
-                {modalView === 'STATE_A' && 'Chi tiết & Xác nhận đơn hàng'}
-                {modalView === 'STATE_B' && 'Thanh toán qua mã VietQR'}
-                {modalView === 'STATE_C' && 'GudMarket giữ tiền hộ bạn'}
-              </h2>
-              <button
-                type="button"
-                onClick={closeProductModal}
-                aria-label="Đóng cửa sổ"
-                className="h-8 w-8 -mr-1 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* STATE A */}
-            {modalView === 'STATE_A' && selectedProduct && (
-              <section className="flex-1 min-h-0 flex flex-col">
-                <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                  <div className="flex gap-4 items-start">
-                    <img
-                      src={selectedProduct.imageUrls[0]}
-                      alt={selectedProduct.title}
-                      className="w-24 h-18 rounded-lg object-cover bg-zinc-100 border border-zinc-200/80 flex-shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-zinc-500">Người bán: {selectedProduct.sellerName} · {selectedProduct.sellerLocation}</p>
-                      <h3 className="text-base font-semibold text-zinc-900 leading-snug mt-0.5">
-                        {selectedProduct.title}
-                      </h3>
-                      <p className="text-xs text-zinc-500 mt-1">{selectedProduct.description}</p>
-                      <div className="flex items-center gap-2 mt-2">
-                        <span className="text-lg font-bold text-zinc-900 tabular-nums">
-                          {formatCurrency(selectedProduct.price)}
-                        </span>
-                        <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-[11px] font-medium px-2 py-0.5 rounded-full">
-                          Giữ tiền hộ 48h
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Recipient Information Form */}
-                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold uppercase tracking-wider text-zinc-400 text-[11px]">
-                        Thông tin nhận hàng
-                      </span>
-                      <span className="font-medium text-emerald-700 text-xs">Miễn phí vận chuyển</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Họ tên người nhận *</label>
-                        <input
-                          type="text"
-                          required
-                          value={recipientName}
-                          onChange={(e) => setRecipientName(e.target.value)}
-                          placeholder="Họ và tên người nhận"
-                          className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Số điện thoại *</label>
-                        <input
-                          type="tel"
-                          required
-                          value={recipientPhone}
-                          onChange={(e) => setRecipientPhone(e.target.value)}
-                          placeholder="0901234567"
-                          className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800 tabular-nums"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Địa chỉ giao hàng chi tiết *</label>
-                      <input
-                        type="text"
-                        required
-                        value={shippingAddress}
-                        onChange={(e) => setShippingAddress(e.target.value)}
-                        placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành..."
-                        className="w-full h-8 px-2.5 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-800"
-                      />
-                    </div>
-                  </div>
-
-                  {/* 48h Safe Timeline */}
-                  <div className="rounded-xl bg-white border border-zinc-200/80 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Mua sắm an toàn cùng GudMarket</p>
-                      <span className="text-[11px] font-medium text-emerald-700">GudMarket giữ tiền hộ bạn</span>
-                    </div>
-                    <ol className="space-y-2.5 text-xs">
-                      <li className="flex gap-2.5 items-start">
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold inline-flex items-center justify-center flex-shrink-0 tabular-nums">1</span>
-                        <p className="text-zinc-600"><strong className="font-medium text-zinc-900">Bạn thanh toán cho GudMarket.</strong> Tiền được giữ hộ an toàn, chưa chuyển ngay cho người bán.</p>
-                      </li>
-                      <li className="flex gap-2.5 items-start">
-                        <span className="w-5 h-5 rounded-full bg-zinc-100 text-zinc-700 text-[11px] font-semibold inline-flex items-center justify-center flex-shrink-0 tabular-nums">2</span>
-                        <p className="text-zinc-600"><strong className="font-medium text-zinc-900">Người bán gửi hàng trong 72 giờ.</strong> Nếu quá hạn chưa gửi, bạn được hoàn lại 100% tiền.</p>
-                      </li>
-                      <li className="flex gap-2.5 items-start">
-                        <span className="w-5 h-5 rounded-full bg-zinc-100 text-zinc-700 text-[11px] font-semibold inline-flex items-center justify-center flex-shrink-0 tabular-nums">3</span>
-                        <p className="text-zinc-600"><strong className="font-medium text-zinc-900">Kiểm tra hàng thoải mái trong 48 giờ.</strong> Nếu hàng không đúng mô tả, bấm Báo lỗi / Yêu cầu hoàn tiền kèm video mở hộp.</p>
-                      </li>
-                      <li className="flex gap-2.5 items-start">
-                        <span className="w-5 h-5 rounded-full bg-zinc-100 text-zinc-700 text-[11px] font-semibold inline-flex items-center justify-center flex-shrink-0 tabular-nums">4</span>
-                        <p className="text-zinc-600"><strong className="font-medium text-zinc-900">Chuyển tiền cho người bán.</strong> Nếu hàng đúng mô tả, GudMarket sẽ chuyển tiền cho người bán khi bạn xác nhận hoặc sau 48 giờ.</p>
-                      </li>
-                    </ol>
-                  </div>
-
-                  {/* Payment selector */}
-                  <fieldset>
-                    <legend className="text-xs font-semibold text-zinc-900 mb-2">Phương thức thanh toán</legend>
-                    <div className="space-y-2">
-                      <label
-                        className={`flex items-start gap-3 p-3.5 rounded-xl border-2 transition-colors cursor-pointer ${
-                          paymentMethod === 'VIETQR' ? 'border-zinc-900 bg-zinc-50/60' : 'border-zinc-200/80 bg-white hover:border-zinc-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="payment_method"
-                          checked={paymentMethod === 'VIETQR'}
-                          onChange={() => setPaymentMethod('VIETQR')}
-                          className="mt-0.5 w-4 h-4 text-zinc-900"
-                        />
-                        <span className="text-sm flex-1">
-                          <span className="flex items-center justify-between gap-2">
-                            <strong className="font-medium text-zinc-900 text-xs sm:text-sm">Chuyển khoản nhanh qua mã VietQR</strong>
-                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-zinc-900 text-white">Khuyên dùng</span>
-                          </span>
-                          <span className="block text-xs text-zinc-500 mt-0.5">Quét mã bằng ứng dụng ngân hàng bất kỳ, tự động xác nhận tức thì</span>
-                        </span>
-                      </label>
-
-                      {(() => {
-                        const hasEnoughBalance = (currentUser?.balance || 0) >= selectedProduct.price;
-                        return (
-                          <label
-                            className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors ${
-                              !hasEnoughBalance
-                                ? 'border-zinc-200/80 bg-zinc-100/60 opacity-70 cursor-not-allowed'
-                                : paymentMethod === 'WALLET'
-                                ? 'border-2 border-emerald-700 bg-emerald-50/40 cursor-pointer'
-                                : 'border-zinc-200/80 bg-white hover:border-zinc-300 cursor-pointer'
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="payment_method"
-                              disabled={!hasEnoughBalance}
-                              checked={paymentMethod === 'WALLET'}
-                              onChange={() => hasEnoughBalance && setPaymentMethod('WALLET')}
-                              className="mt-0.5 w-4 h-4 text-emerald-700"
-                            />
-                            <span className="text-sm flex-1">
-                              <span className="flex items-center justify-between gap-2">
-                                <strong className={`font-medium text-xs sm:text-sm ${hasEnoughBalance ? 'text-zinc-900' : 'text-zinc-500'}`}>
-                                  Số dư ví GudMarket
-                                </strong>
-                                <span className="text-xs font-semibold text-zinc-700 tabular-nums">
-                                  {currentUser ? formatCurrency(currentUser.balance) : '0 đ'}
-                                </span>
-                              </span>
-                              {hasEnoughBalance ? (
-                                <span className="block text-xs text-emerald-700 mt-0.5 font-medium">
-                                  Đủ số dư. Tiền sẽ được trừ vào ví và giữ hộ an toàn trên sàn.
-                                </span>
-                              ) : (
-                                <span className="block text-xs font-medium text-amber-800 mt-0.5 tabular-nums">
-                                  Không đủ số dư ví ({formatCurrency(currentUser?.balance || 0)} &lt; {formatCurrency(selectedProduct.price)}). Vui lòng chọn VietQR.
-                                </span>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })()}
-                    </div>
-                  </fieldset>
-                </div>
-
-                <div className="p-4 border-t border-zinc-200/80 bg-zinc-50/50 flex-shrink-0 space-y-3">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-xs font-medium text-zinc-600">Tổng thanh toán (GudMarket giữ tiền hộ bạn)</span>
-                    <span className="text-lg font-bold text-zinc-900 tabular-nums">{formatCurrency(selectedProduct.price)}</span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isProcessingPayment}
-                    onClick={handleConfirmOrder}
-                    className="w-full h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {isProcessingPayment
-                      ? 'Đang xử lý...'
-                      : paymentMethod === 'WALLET'
-                      ? 'Thanh toán ngay bằng Số dư ví'
-                      : 'Tạo mã VietQR thanh toán'}
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {/* STATE B */}
-            {modalView === 'STATE_B' && activeOrder && (
-              <section className="flex-1 min-h-0 flex flex-col">
-                <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                  <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Đang giữ sản phẩm cho bạn</p>
-                      <p className="text-xs text-zinc-600 mt-0.5">Mã thanh toán tự động hết hạn sau</p>
-                    </div>
-                    <CountdownTimer
-                      deadlineAt={activeOrder.deadlineAt}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200/80 text-base font-bold text-zinc-900 tabular-nums shadow-2xs"
-                    />
-                  </div>
-
-                  <div className="flex flex-col items-center gap-2">
-                    <div className="p-3.5 bg-white rounded-xl border border-zinc-200/80 shadow-xs flex items-center justify-center">
-                      <img
-                        src={livePaymentInfo?.qrUrl || `https://img.vietqr.io/image/970422-REDACTED_BANK_ACCOUNT-compact2.png?amount=${activeOrder.amount}&addInfo=GM${activeOrder.orderCode}&accountName=REDACTED_ACCOUNT_NAME`}
-                        alt="Mã VietQR thanh toán"
-                        className="w-52 h-52 object-contain rounded-lg"
-                      />
-                    </div>
-                    <p className="text-xs text-zinc-500">Quét bằng ứng dụng ngân hàng bất kỳ (tự động điền STK & số tiền)</p>
-                  </div>
-
-                  <dl className="rounded-xl border border-zinc-200/80 divide-y divide-zinc-200/80 text-xs sm:text-sm bg-white">
-                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
-                      <dt className="text-zinc-500">Ngân hàng thụ hưởng</dt>
-                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.bankName || 'MBBank (Ngân hàng Quân Đội)'}</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
-                      <dt className="text-zinc-500">Số tài khoản</dt>
-                      <dd className="flex items-center gap-2">
-                        <span className="font-semibold text-zinc-900 tabular-nums">{livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT'}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT', 'acc')}
-                          className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer"
-                        >
-                          {copyFeedback === 'acc' ? 'Đã chép' : 'Sao chép'}
-                        </button>
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
-                      <dt className="text-zinc-500">Chủ tài khoản</dt>
-                      <dd className="font-medium text-zinc-900">{livePaymentInfo?.accountName || 'REDACTED_ACCOUNT_NAME'}</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
-                      <dt className="text-zinc-500">Số tiền chuyển khoản</dt>
-                      <dd className="flex items-center gap-2">
-                        <span className="font-semibold text-zinc-900 tabular-nums">{formatCurrency(activeOrder.amount)}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(String(activeOrder.amount), 'amount')}
-                          className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer"
-                        >
-                          {copyFeedback === 'amount' ? 'Đã chép' : 'Sao chép'}
-                        </button>
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-2.5 bg-emerald-50/40">
-                      <dt className="text-zinc-700 font-medium">Nội dung chuyển khoản</dt>
-                      <dd className="flex items-center gap-2">
-                        <span className="font-bold text-emerald-700 tabular-nums">GM{activeOrder.orderCode}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(`GM${activeOrder.orderCode}`, 'memo')}
-                          className="px-2 py-1 text-[11px] font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
-                        >
-                          {copyFeedback === 'memo' ? 'Đã chép' : 'Sao chép'}
-                        </button>
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="p-4 border-t border-zinc-200/80 bg-zinc-50/50 flex-shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setModalView('STATE_A')}
-                    className="h-11 px-4 text-sm font-medium text-zinc-700 bg-white border border-zinc-200/80 hover:bg-zinc-100 rounded-xl transition-colors cursor-pointer"
-                  >
-                    Quay lại đơn hàng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePaidConfirmation}
-                    className="h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer"
-                  >
-                    Tôi đã chuyển khoản
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {/* STATE C */}
-            {modalView === 'STATE_C' && activeOrder && (
-              <section className="flex-1 min-h-0 flex flex-col">
-                <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                        <span>Đã thanh toán • Chờ người bán gửi hàng</span>
-                      </span>
-                      <span className="text-zinc-400">·</span>
-                      <span className="text-zinc-500 font-medium">Mã đơn <strong className="text-zinc-900 tabular-nums">GM{activeOrder.orderCode}</strong></span>
-                    </div>
-                    <h3 className="text-xl font-bold text-zinc-900 text-balance">
-                      GudMarket đang giữ hộ <span className="text-emerald-700 tabular-nums">{formatCurrency(activeOrder.amount)}</span>
-                    </h3>
-                    <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
-                      Kiểm tra hàng thoải mái trong 48 giờ sau khi nhận. Nếu hàng đúng mô tả, GudMarket sẽ chuyển tiền cho người bán.
-                    </p>
-                  </div>
-
-                  {/* Stepper */}
-                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 px-4 pt-4 pb-3 space-y-2">
-                    <div className="relative h-10 flex items-center">
-                      <div className="w-full mx-[16.666%] h-2 bg-zinc-100 rounded-full overflow-hidden" aria-hidden="true">
-                        <div
-                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                          style={{ width: trackNode === 0 ? '0%' : trackNode === 1 ? '50%' : '100%' }}
-                        />
-                      </div>
-                      <span
-                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 bg-emerald-700 text-white text-sm font-bold px-3.5 py-1.5 rounded-full shadow-md ring-4 ring-emerald-50 tabular-nums whitespace-nowrap transition-all duration-500 leading-none"
-                        style={{
-                          left: trackNode === 0 ? '16.666%' : trackNode === 1 ? '50%' : '83.333%',
-                        }}
-                      >
-                        {formatCurrency(activeOrder.amount)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 mt-2 text-center text-xs">
-                      <span className={trackNode === 0 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Bạn thanh toán</span>
-                      <span className={trackNode === 1 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>GudMarket giữ hộ</span>
-                      <span className={trackNode === 2 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Người bán nhận tiền</span>
-                    </div>
-                  </div>
-
-                  {/* Countdown Card */}
-                  <div className="rounded-xl border border-zinc-200/80 p-4 flex items-center justify-between gap-4 bg-white">
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Thời gian để người bán gửi hàng</p>
-                      <p className="text-xs text-zinc-500 mt-1">Nếu sau 72 giờ người bán chưa gửi hàng, GudMarket hoàn lại 100% tiền cho bạn</p>
-                    </div>
-                    <CountdownTimer
-                      deadlineAt={activeOrder.deadlineAt}
-                      className="text-xl font-bold text-zinc-900 tabular-nums flex-shrink-0"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-4 border-t border-zinc-200/80 bg-zinc-50/50 flex-shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={closeProductModal}
-                    className="h-11 px-4 text-sm font-medium text-zinc-700 bg-white border border-zinc-200/80 hover:bg-zinc-100 rounded-xl transition-colors cursor-pointer"
-                  >
-                    Đóng &amp; Xem ngoài trang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModalView('NONE');
-                      navigateView('ORDERS');
-                    }}
-                    className="h-11 px-4 text-sm font-medium text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl shadow-xs transition-colors cursor-pointer"
-                  >
-                    Xem trong mục Đơn hàng
-                  </button>
-                </div>
-              </section>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Dispute / Refund Request Modal */}
       <DisputeModal

@@ -71,7 +71,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           onClick={onBackToCatalog}
           className="text-xs font-medium text-zinc-500 hover:text-zinc-900 cursor-pointer"
         >
-          ← Quay lại chợ
+          ← Quay lại
         </button>
       </div>
 

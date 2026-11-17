@@ -95,7 +95,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           onClick={onBack}
           className="h-10 px-5 bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
         >
-          ← Quay lại chợ
+          ← Quay lại
         </button>
       </div>
     );
@@ -122,7 +122,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           onClick={onBack}
           className="font-medium text-zinc-700 hover:text-zinc-900 transition-colors cursor-pointer"
         >
-          ← Quay lại chợ
+          ← Quay lại
         </button>
         <span className="text-zinc-300" aria-hidden="true">/</span>
         <button
