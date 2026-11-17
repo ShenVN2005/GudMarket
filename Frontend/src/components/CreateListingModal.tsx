@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SearchableLocationSelect } from './SearchableLocationSelect';
 import { apiClient } from '../api/client';
 
 interface CreateListingModalProps {
@@ -151,17 +152,11 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">Khu vực *</label>
-              <select
+              <SearchableLocationSelect
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="w-full h-10 bg-zinc-50 border border-zinc-200 rounded-xl px-3 text-sm focus:bg-white focus:border-zinc-900 focus:outline-none cursor-pointer"
-              >
-                <option value="Hà Nội">Hà Nội</option>
-                <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
-                <option value="Đà Nẵng">Đà Nẵng</option>
-                <option value="Cần Thơ">Cần Thơ</option>
-                <option value="Toàn quốc">Toàn quốc</option>
-              </select>
+                onChange={setLocation}
+                placeholder="Chọn hoặc tìm tỉnh/thành..."
+              />
             </div>
           </div>
 

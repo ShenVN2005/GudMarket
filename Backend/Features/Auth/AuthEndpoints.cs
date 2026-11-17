@@ -272,23 +272,49 @@ public static class AuthEndpoints
             if (target == null)
                 return Results.NotFound(new { message = "Không tìm thấy người dùng" });
 
-            string? newHash = !string.IsNullOrWhiteSpace(req.Password) ? BCrypt.Net.BCrypt.HashPassword(req.Password) : null;
-            string? newRole = req.Role != null ? (req.Role.ToUpperInvariant() == "ADMIN" ? "ADMIN" : "USER") : null;
+            try
+            {
+                string? newHash = !string.IsNullOrWhiteSpace(req.Password) ? BCrypt.Net.BCrypt.HashPassword(req.Password) : null;
+                string? newRole = req.Role != null ? (req.Role.ToUpperInvariant() == "ADMIN" ? "ADMIN" : "USER") : null;
 
-            await db.ExecuteAsync(@"
-                UPDATE Users
-                SET full_name = COALESCE(@FullName, full_name),
-                    role = COALESCE(@Role, role),
-                    password_hash = COALESCE(@Hash, password_hash),
-                    updated_at = NOW()
-                WHERE id = @Id;",
-                new { Id = id, req.FullName, Role = newRole, Hash = newHash }
-            );
+                var updates = new List<string>();
+                var parameters = new DynamicParameters();
+                parameters.Add("Id", id);
 
-            return Results.Ok(new { message = "Cập nhật thông tin tài khoản thành công" });
+                if (!string.IsNullOrWhiteSpace(req.FullName))
+                {
+                    updates.Add("full_name = @FullName");
+                    parameters.Add("FullName", req.FullName.Trim());
+                }
+
+                if (!string.IsNullOrWhiteSpace(newRole))
+                {
+                    updates.Add("role = @Role");
+                    parameters.Add("Role", newRole);
+                }
+
+                if (!string.IsNullOrWhiteSpace(newHash))
+                {
+                    updates.Add("password_hash = @Hash");
+                    parameters.Add("Hash", newHash);
+                }
+
+                if (updates.Count > 0)
+                {
+                    updates.Add("updated_at = NOW()");
+                    var sql = $"UPDATE Users SET {string.Join(", ", updates)} WHERE id = @Id;";
+                    await db.ExecuteAsync(sql, parameters);
+                }
+
+                return Results.Ok(new { message = "Cập nhật thông tin tài khoản thành công" });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { message = $"Lỗi cập nhật người dùng: {ex.Message}" });
+            }
         });
 
-        // 4. Delete User (Cannot delete yourself or root admin)
+        // 4. Delete User (Cannot delete yourself, root admin, or users with active business data)
         adminGroup.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
@@ -307,8 +333,29 @@ public static class AuthEndpoints
             if ((string)target.email == "admin@admin.com")
                 return Results.BadRequest(new { message = "Không thể xóa tài khoản Quản trị viên gốc (admin@admin.com)" });
 
-            await db.ExecuteAsync("DELETE FROM Users WHERE id = @Id;", new { Id = id });
-            return Results.Ok(new { message = "Đã xóa tài khoản thành công" });
+            try
+            {
+                // Check foreign key dependencies
+                var hasProducts = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM Products WHERE seller_id = @Id", new { Id = id }) > 0;
+                var hasOrders = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM Orders WHERE buyer_id = @Id OR seller_id = @Id", new { Id = id }) > 0;
+                var hasTx = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM WalletTransactions WHERE user_id = @Id", new { Id = id }) > 0;
+                var hasWithdraw = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM WithdrawRequests WHERE user_id = @Id", new { Id = id }) > 0;
+
+                if (hasProducts || hasOrders || hasTx || hasWithdraw)
+                {
+                    return Results.BadRequest(new
+                    {
+                        message = "Không thể xóa tài khoản này vì đã có dữ liệu giao dịch, tin đăng hoặc đơn hàng trên sàn (để bảo vệ tính toàn vẹn sổ cái và lịch sử đối soát). Thay vì xóa, bạn có thể hạ quyền về NGƯỜI DÙNG."
+                    });
+                }
+
+                await db.ExecuteAsync("DELETE FROM Users WHERE id = @Id;", new { Id = id });
+                return Results.Ok(new { message = "Đã xóa tài khoản thành công" });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { message = $"Không thể xóa tài khoản do ràng buộc dữ liệu: {ex.Message}" });
+            }
         });
     }
 

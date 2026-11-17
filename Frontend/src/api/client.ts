@@ -40,8 +40,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null);
-    throw new Error(errorBody?.message || `Yêu cầu thất bại (${response.status})`);
+    let message = '';
+    try {
+      const errorBody = await response.json();
+      message = errorBody?.message || errorBody?.error || errorBody?.title || '';
+    } catch {
+      try {
+        const text = await response.text();
+        if (text && text.length < 300) message = text;
+      } catch {
+        // ignore
+      }
+    }
+    throw new Error(message || `Yêu cầu thất bại (${response.status})`);
   }
 
   return response.json() as Promise<T>;

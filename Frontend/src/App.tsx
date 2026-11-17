@@ -7,6 +7,8 @@ import { CreateListingModal } from './components/CreateListingModal';
 import { DisputeModal } from './components/DisputeModal';
 import { CountdownTimer } from './components/CountdownTimer';
 import { UserMenuDropdown } from './components/UserMenuDropdown';
+import { SearchableLocationSelect } from './components/SearchableLocationSelect';
+import { removeVietnameseTones } from './constants/locations';
 import { MyListingsView } from './pages/MyListingsView';
 import { OrdersView } from './pages/OrdersView';
 import { WalletView } from './pages/WalletView';
@@ -134,15 +136,10 @@ export function App() {
       }
 
       // 4. Location
-      if (selectedLocation !== 'all') {
-        const locMap: Record<string, string> = {
-          hn: 'Hà Nội',
-          hcm: 'Hồ Chí Minh',
-          dn: 'Đà Nẵng',
-        };
-        const target = locMap[selectedLocation] || selectedLocation;
-        const prodLoc = p.sellerLocation || '';
-        if (!prodLoc.toLowerCase().includes(target.toLowerCase())) return false;
+      if (selectedLocation !== 'all' && selectedLocation !== '') {
+        const targetNorm = removeVietnameseTones(selectedLocation);
+        const prodLocNorm = removeVietnameseTones(p.sellerLocation || '');
+        if (!prodLocNorm.includes(targetNorm) && !targetNorm.includes(prodLocNorm)) return false;
       }
 
       // 5. Condition
@@ -753,20 +750,27 @@ export function App() {
               </div>
 
               <div className="pt-5 border-t border-zinc-200/80">
-                <label htmlFor="location-filter" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-                  Khu vực người bán
-                </label>
-                <select
+                <div className="flex items-center justify-between mb-2">
+                  <label htmlFor="location-filter" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Khu vực người bán
+                  </label>
+                  {selectedLocation !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLocation('all')}
+                      className="text-[11px] text-zinc-500 hover:text-zinc-900 cursor-pointer underline"
+                    >
+                      Bỏ lọc
+                    </button>
+                  )}
+                </div>
+                <SearchableLocationSelect
                   id="location-filter"
                   value={selectedLocation}
-                  onChange={(e) => setSelectedLocation(e.target.value)}
-                  className="w-full h-9 bg-white border border-zinc-200/80 hover:border-zinc-300 rounded-lg px-3 text-sm font-medium text-zinc-800 focus:border-zinc-900 cursor-pointer transition-colors"
-                >
-                  <option value="all">Toàn quốc</option>
-                  <option value="hn">Hà Nội</option>
-                  <option value="hcm">TP. Hồ Chí Minh</option>
-                  <option value="dn">Đà Nẵng</option>
-                </select>
+                  onChange={setSelectedLocation}
+                  includeAll
+                  placeholder="Toàn quốc"
+                />
               </div>
 
               <div className="pt-5 border-t border-zinc-200/80">
