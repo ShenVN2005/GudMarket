@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { Product, Order, User, ProductStatus, WalletTransaction, WithdrawRequest } from './api/types';
-import { formatCurrency, ORDER_STATUS_LABELS } from './api/types';
+import { formatCurrency } from './api/types';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { AuthModal } from './components/AuthModal';
 import { CreateListingModal } from './components/CreateListingModal';
@@ -116,6 +116,15 @@ export function App() {
     () => products.filter((p) => p.status === 'AVAILABLE'),
     [products]
   );
+
+  const activeOrdersCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return orders.filter(
+      (o) =>
+        (o.buyerId === currentUser.id || o.sellerId === currentUser.id) &&
+        !['COMPLETED', 'CLOSED_REFUNDED', 'CANCELLED', 'EXPIRED'].includes(o.status)
+    ).length;
+  }, [orders, currentUser]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
@@ -583,11 +592,22 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setCurrentView('ORDERS')}
-                  className={`h-9 px-3 inline-flex items-center text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
+                  className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                     currentView === 'ORDERS' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
                   }`}
                 >
-                  Đơn hàng
+                  <span>Đơn hàng</span>
+                  {activeOrdersCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums leading-none ${
+                        currentView === 'ORDERS'
+                          ? 'bg-white text-zinc-900'
+                          : 'bg-emerald-600 text-white'
+                      }`}
+                    >
+                      {activeOrdersCount}
+                    </span>
+                  )}
                 </button>
                 {currentUser.role === 'ADMIN' && (
                   <button
@@ -814,67 +834,6 @@ export function App() {
 
             {/* PRODUCT LISTING SECTION */}
             <section className="order-1 lg:order-2 lg:col-span-9 space-y-4">
-              {/* Active Escrow Banner (Only shown when user is logged in and has an ongoing order) */}
-              {currentUser && activeOrder && (
-                <div className="bg-white border border-zinc-200/80 border-l-4 border-l-emerald-600 rounded-xl p-4 shadow-xs text-zinc-900 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                          <span>{ORDER_STATUS_LABELS[activeOrder.status]?.label || activeOrder.status}</span>
-                        </span>
-                        <span className="text-zinc-400" aria-hidden="true">·</span>
-                        <span className="font-medium text-zinc-600">
-                          Mã đơn <strong className="font-semibold text-zinc-900 tabular-nums">GM{activeOrder.orderCode}</strong>
-                        </span>
-                      </div>
-                      <p className="text-sm sm:text-base font-semibold text-zinc-900 text-balance">
-                        GudMarket đang giữ hộ <span className="text-emerald-700 font-bold tabular-nums">{formatCurrency(activeOrder.amount)}</span> cho {activeOrder.productTitle}
-                      </p>
-                    </div>
-
-                    <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1.5 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-zinc-100 flex-shrink-0">
-                      <span className="text-[11px] font-medium text-zinc-500">
-                        {activeOrder.status === 'DELIVERED' ? 'Thời gian kiểm tra hàng 48h' : 'Thời gian để người bán gửi hàng'}
-                      </span>
-                      <div className="text-base font-semibold text-zinc-900 tabular-nums">
-                        {activeOrder.deadlineAt ? (
-                          <CountdownTimer deadlineAt={activeOrder.deadlineAt} />
-                        ) : (
-                          'Đang xử lý'
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Precision 3-Node Stepper */}
-                  <div className="pt-3 border-t border-zinc-100">
-                    <div className="relative h-10 flex items-center">
-                      <div className="w-full mx-[16.666%] h-2 bg-zinc-100 rounded-full overflow-hidden" aria-hidden="true">
-                        <div
-                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                          style={{ width: trackNode === 0 ? '0%' : trackNode === 1 ? '50%' : '100%' }}
-                        />
-                      </div>
-                      <span
-                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 bg-emerald-700 text-white text-sm font-bold px-3.5 py-1.5 rounded-full shadow-md ring-4 ring-emerald-50 tabular-nums whitespace-nowrap transition-all duration-500 leading-none"
-                        style={{
-                          left: trackNode === 0 ? '16.666%' : trackNode === 1 ? '50%' : '83.333%',
-                        }}
-                      >
-                        {formatCurrency(activeOrder.amount)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 mt-2 text-center text-xs">
-                      <span className={trackNode === 0 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Bạn thanh toán</span>
-                      <span className={trackNode === 1 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>GudMarket giữ hộ</span>
-                      <span className={trackNode === 2 ? 'font-semibold text-emerald-700' : 'text-zinc-500'}>Người bán nhận tiền</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Single-row Catalog Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <h1 className="text-xl font-semibold text-zinc-900 tracking-tight">Tin đăng mới nhất</h1>
