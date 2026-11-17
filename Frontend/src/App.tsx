@@ -13,13 +13,15 @@ import { OrdersView } from './pages/OrdersView';
 import { WalletView } from './pages/WalletView';
 import { AdminDashboardView } from './pages/AdminDashboardView';
 import { AuthPage } from './pages/AuthPage';
+import { ProductDetailView } from './pages/ProductDetailView';
 import { apiClient, setAuthToken, getAuthToken } from './api/client';
 import { buildProductPath, extractIdFromSlug } from './utils/url';
 
-type ViewMode = 'CATALOG' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN' | 'LOGIN' | 'REGISTER';
+type ViewMode = 'CATALOG' | 'PRODUCT_DETAIL' | 'MY_LISTINGS' | 'ORDERS' | 'WALLET' | 'ADMIN' | 'LOGIN' | 'REGISTER';
 
 const VIEW_TO_PATH: Record<ViewMode, string> = {
   CATALOG: '/',
+  PRODUCT_DETAIL: '/',
   ORDERS: '/don-hang',
   WALLET: '/vi',
   MY_LISTINGS: '/tin-cua-toi',
@@ -44,6 +46,7 @@ function parseLocation(pathname = window.location.pathname, search = window.loca
   else if (cleanPath === '/dang-nhap') view = 'LOGIN';
   else if (cleanPath === '/dang-ky') view = 'REGISTER';
   else if (cleanPath.startsWith('/san-pham/')) {
+    view = 'PRODUCT_DETAIL';
     productSlugId = decodeURIComponent(cleanPath.slice('/san-pham/'.length));
   } else if (cleanPath.startsWith('/thanh-toan/')) {
     productSlugId = decodeURIComponent(cleanPath.slice('/thanh-toan/'.length));
@@ -101,6 +104,10 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
   const [currentView, setCurrentView] = useState<ViewMode>(() => parseLocation().view);
+  const [activeProductId, setActiveProductId] = useState<string | null>(() => {
+    const parsed = parseLocation();
+    return parsed.productSlugId ? extractIdFromSlug(parsed.productSlugId) : null;
+  });
   const [redirectParam, setRedirectParam] = useState<string | undefined>(() => parseLocation().redirect);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -194,7 +201,13 @@ export function App() {
     }
 
     setCurrentView(parsed.view);
+    setActiveProductId(parsed.productSlugId ? extractIdFromSlug(parsed.productSlugId) : null);
     setRedirectParam(parsed.redirect);
+
+    if (parsed.view === 'PRODUCT_DETAIL') {
+      setModalView('NONE');
+      return;
+    }
 
     if (parsed.view === 'CATALOG' && !parsed.productSlugId) {
       setSearchTerm(parsed.filters.searchTerm);
@@ -206,7 +219,7 @@ export function App() {
       return;
     }
 
-    if (parsed.productSlugId) {
+    if (parsed.isCheckoutPath && parsed.productSlugId) {
       const targetId = extractIdFromSlug(parsed.productSlugId);
       const matched = productsRef.current.find((p) => p.id === targetId);
       if (matched) {
@@ -326,11 +339,11 @@ export function App() {
           setProducts(liveProds);
           productsRef.current = liveProds;
           const parsed = parseLocation();
-          if (parsed.productSlugId && modalViewRef.current === 'NONE') {
+          if (parsed.isCheckoutPath && parsed.productSlugId && modalViewRef.current === 'NONE') {
             const targetId = extractIdFromSlug(parsed.productSlugId);
             const matched = liveProds.find((p) => p.id === targetId);
             if (matched) {
-              if (parsed.isCheckoutPath && !getAuthToken() && !currentUserRef.current) {
+              if (!getAuthToken() && !currentUserRef.current) {
                 navigateTo(`/dang-nhap?redirect=${encodeURIComponent(window.location.pathname)}`, true);
               } else {
                 applyProductModal(matched, { pushHistory: false });
@@ -450,7 +463,17 @@ export function App() {
   }, [products, searchTerm, activeCategory, selectedLocation, selectedConditions, sortBy]);
 
   const openProductDetail = (p: Product) => {
-    applyProductModal(p, { pushHistory: true });
+    navigateTo(buildProductPath(p));
+  };
+
+  const handleBuyProduct = (p: Product) => {
+    if (!currentUser) {
+      navigateTo(`/dang-nhap?redirect=${encodeURIComponent(`/thanh-toan/${p.id}`)}`);
+      return;
+    }
+    window.history.pushState(null, '', `/thanh-toan/${p.id}`);
+    setActiveProductId(p.id);
+    applyProductModal(p, { pushHistory: false });
   };
 
   // Auto-polling payOS payment status every 3s while in STATE_B
@@ -979,6 +1002,27 @@ export function App() {
             }}
             onBackToCatalog={() => navigateView('CATALOG')}
           />
+        ) : currentView === 'PRODUCT_DETAIL' && activeProductId ? (
+          <ProductDetailView
+            key={activeProductId}
+            productId={activeProductId}
+            initialProduct={products.find((p) => p.id === activeProductId) || null}
+            currentUser={currentUser}
+            onBack={() => navigateView('CATALOG')}
+            onSelectCategory={(cat) => {
+              setActiveCategory(cat);
+              const qs = buildCatalogQueryString({
+                searchTerm,
+                activeCategory: cat,
+                selectedLocation,
+                selectedConditions,
+                sortBy,
+              });
+              navigateTo(qs ? `/?${qs}` : '/');
+            }}
+            onBuyProduct={handleBuyProduct}
+            onOpenMyListings={() => navigateView('MY_LISTINGS')}
+          />
         ) : currentView === 'MY_LISTINGS' ? (
           <MyListingsView
             listings={products.filter((p) => p.sellerId === currentUser?.id || p.sellerName === currentUser?.fullName)}
@@ -1212,11 +1256,8 @@ export function App() {
                           <h2 className="text-sm font-medium text-zinc-900 line-clamp-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                if (isAvailable) openProductDetail(p);
-                                else if (isReserved) setModalView('STATE_C');
-                              }}
-                              className={`text-left after:absolute after:inset-0 ${isAvailable || isReserved ? 'cursor-pointer' : 'cursor-default'}`}
+                              onClick={() => openProductDetail(p)}
+                              className="text-left after:absolute after:inset-0 cursor-pointer"
                             >
                               {p.title}
                             </button>

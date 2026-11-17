@@ -88,6 +88,10 @@ export const apiClient = {
     return request<Product[]>(`/products${qs ? `?${qs}` : ''}`);
   },
 
+  getProduct(id: string) {
+    return request<Product>(`/products/${id}`);
+  },
+
   createProduct(data: {
     title: string;
     description: string;
