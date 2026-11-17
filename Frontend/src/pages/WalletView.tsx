@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Check } from 'lucide-react';
 import type { User, WalletTransaction, WithdrawRequest } from '../api/types';
 import { formatCurrency, WALLET_TX_LABELS } from '../api/types';
 
@@ -300,7 +301,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
               {/* Free fee notice */}
               <div className="p-3 bg-zinc-50 border border-zinc-100 rounded-xl text-[11px] text-zinc-500 space-y-0.5">
-                <p className="font-medium text-zinc-700">✓ Miễn phí hoàn toàn phí rút tiền</p>
+                <p className="font-medium text-zinc-700 inline-flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" aria-hidden="true" />
+                  <span>Miễn phí hoàn toàn phí rút tiền</span>
+                </p>
                 <p>Tiền sẽ được chuyển khoản nhanh 24/7 sau khi hệ thống xử lý.</p>
               </div>
 

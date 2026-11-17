@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { MapPin, Search, Check, ChevronDown, X } from 'lucide-react';
 import { filterProvinces } from '../constants/locations';
 
 interface SearchableLocationSelectProps {
@@ -9,6 +10,7 @@ interface SearchableLocationSelectProps {
   label?: string;
   className?: string;
   id?: string;
+  variant?: 'default' | 'header';
 }
 
 export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> = ({
@@ -18,7 +20,9 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
   placeholder = 'Chọn khu vực...',
   className = '',
   id,
+  variant = 'default',
 }) => {
+  const isHeader = variant === 'header';
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,22 +86,18 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
             return !prev;
           });
         }}
-        className="w-full h-9 bg-white border border-zinc-200/90 hover:border-zinc-300 rounded-lg px-2.5 text-xs sm:text-sm font-medium text-zinc-800 focus:outline-none focus:border-zinc-900 transition-colors flex items-center justify-between gap-1.5 cursor-pointer shadow-2xs"
+        className={
+          isHeader
+            ? 'h-9 px-2.5 rounded-lg bg-transparent hover:bg-zinc-100 border-0 shadow-none text-xs sm:text-sm font-medium text-zinc-700 focus:outline-none transition-colors flex items-center justify-between gap-1.5 cursor-pointer max-w-[140px] sm:max-w-[165px]'
+            : 'w-full h-9 bg-white border border-zinc-200/90 hover:border-zinc-300 rounded-lg px-2.5 text-xs sm:text-sm font-medium text-zinc-800 focus:outline-none focus:border-zinc-900 transition-colors flex items-center justify-between gap-1.5 cursor-pointer shadow-2xs'
+        }
       >
-        <div className="flex items-center gap-2 min-w-0 truncate">
-          <svg
-            width="14"
-            height="14"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="2"
-            stroke="currentColor"
-            className="text-zinc-400 flex-shrink-0"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-          </svg>
-          <span className={`truncate ${!value && !includeAll ? 'text-zinc-400' : 'text-zinc-800'}`}>
+        <div className="flex items-center gap-1.5 min-w-0 truncate">
+          <MapPin
+            className={`w-3.5 h-3.5 flex-shrink-0 ${isHeader ? 'text-emerald-600' : 'text-zinc-400'}`}
+            aria-hidden="true"
+          />
+          <span className={`truncate ${!value && !includeAll ? 'text-zinc-400' : isHeader ? 'text-zinc-700' : 'text-zinc-800'}`}>
             {getDisplayLabel()}
           </span>
         </div>
@@ -117,40 +117,30 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
               title="Xóa lựa chọn"
               className="w-4 h-4 rounded-full hover:bg-zinc-100 flex items-center justify-center text-zinc-400 hover:text-zinc-700 cursor-pointer"
             >
-              ✕
+              <X className="w-3 h-3" aria-hidden="true" />
             </span>
           )}
-          <svg
-            width="14"
-            height="14"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="2"
-            stroke="currentColor"
-            className={`text-zinc-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-          </svg>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
         </div>
       </button>
 
       {/* Popover Dropdown */}
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1.5 bg-white border border-zinc-200 rounded-xl shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div
+          className={`absolute z-50 ${
+            isHeader ? 'w-64 right-0 left-auto' : 'left-0 right-0'
+          } mt-1.5 bg-white border border-zinc-200 rounded-xl shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100`}
+        >
           {/* Search Input Bar */}
           <div className="p-1.5 border-b border-zinc-100 bg-zinc-50/70">
             <div className="relative">
-              <svg
-                width="13"
-                height="13"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="2.2"
-                stroke="currentColor"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-              </svg>
+              <Search
+                className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                aria-hidden="true"
+              />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -164,9 +154,9 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
                   type="button"
                   aria-label="Xóa từ khóa"
                   onClick={() => setSearch('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 text-xs cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer inline-flex items-center justify-center"
                 >
-                  ✕
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -184,11 +174,14 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
                     : 'text-zinc-800 hover:bg-zinc-100'
                 }`}
               >
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[11px]">🇻🇳</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin
+                    className={`w-3.5 h-3.5 flex-shrink-0 ${isAllSelected ? 'text-emerald-400' : 'text-emerald-600'}`}
+                    aria-hidden="true"
+                  />
                   <span>Toàn quốc</span>
                 </span>
-                {isAllSelected && <span className="text-[11px]">✓</span>}
+                {isAllSelected && <Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />}
               </button>
             )}
 
@@ -211,7 +204,7 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
                     }`}
                   >
                     <span>{prov}</span>
-                    {isSelected && <span className="text-[11px]">✓</span>}
+                    {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />}
                   </button>
                 );
               })

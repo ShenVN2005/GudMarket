@@ -240,7 +240,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </h1>
 
             <div className="flex items-baseline justify-between gap-3 py-1 border-y border-zinc-100">
-              <span className="text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums">
+              <span className="text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums">
                 {formatCurrency(product.price)}
               </span>
               <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
