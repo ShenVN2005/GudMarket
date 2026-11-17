@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { VIETNAM_34_PROVINCES, filterProvinces } from '../constants/locations';
+import { filterProvinces } from '../constants/locations';
 
 interface SearchableLocationSelectProps {
   value: string;
@@ -29,6 +29,7 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        setSearch('');
       }
     };
     if (isOpen) {
@@ -41,13 +42,11 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
 
   // Focus search input when popover opens
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
-    } else {
-      setSearch('');
-    }
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 50);
+    return () => clearTimeout(timer);
   }, [isOpen]);
 
   const filtered = filterProvinces(search);
@@ -63,6 +62,7 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
   const handleSelect = (val: string) => {
     onChange(val);
     setIsOpen(false);
+    setSearch('');
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -76,7 +76,12 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
       <button
         id={id}
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          setIsOpen((prev) => {
+            if (prev) setSearch('');
+            return !prev;
+          });
+        }}
         className="w-full h-9 bg-white border border-zinc-200/90 hover:border-zinc-300 rounded-lg px-2.5 text-xs sm:text-sm font-medium text-zinc-800 focus:outline-none focus:border-zinc-900 transition-colors flex items-center justify-between gap-1.5 cursor-pointer shadow-2xs"
       >
         <div className="flex items-center gap-2 min-w-0 truncate">
@@ -133,7 +138,7 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
       {isOpen && (
         <div className="absolute z-50 left-0 right-0 mt-1.5 bg-white border border-zinc-200 rounded-xl shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100">
           {/* Search Input Bar */}
-          <div className="p-2 border-b border-zinc-100 bg-zinc-50/70">
+          <div className="p-1.5 border-b border-zinc-100 bg-zinc-50/70">
             <div className="relative">
               <svg
                 width="13"
@@ -151,22 +156,19 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm 34 tỉnh thành (VD: Hà Nội, HCM, Đà Nẵng)..."
+                placeholder="Tìm tỉnh / thành..."
                 className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-400"
               />
               {search && (
                 <button
                   type="button"
+                  aria-label="Xóa từ khóa"
                   onClick={() => setSearch('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 text-xs cursor-pointer"
                 >
                   ✕
                 </button>
               )}
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-zinc-400 mt-1.5 px-1">
-              <span>{filtered.length} / {VIETNAM_34_PROVINCES.length} tỉnh thành</span>
-              <span>Theo 34 tỉnh thành mới</span>
             </div>
           </div>
 

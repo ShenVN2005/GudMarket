@@ -63,15 +63,18 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   if (!product && !notFound) {
     return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-5 w-64 bg-zinc-200/80 rounded-lg" />
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
-          <div className="lg:col-span-7 aspect-[4/3] bg-zinc-200/70 rounded-2xl" />
-          <div className="lg:col-span-5 space-y-4">
-            <div className="h-8 w-3/4 bg-zinc-200/80 rounded-lg" />
-            <div className="h-9 w-40 bg-zinc-200/80 rounded-lg" />
-            <div className="h-28 bg-zinc-200/60 rounded-2xl" />
-            <div className="h-12 bg-zinc-200/80 rounded-xl" />
+      <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Đang tải chi tiết sản phẩm">
+        <div className="h-4 w-56 bg-zinc-200/80 rounded" />
+        <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
+          <div className="space-y-4">
+            <div className="aspect-[4/3] bg-zinc-200/70 rounded-xl" />
+            <div className="h-36 bg-zinc-200/60 rounded-xl" />
+          </div>
+          <div className="space-y-3 bg-white border border-zinc-200/80 rounded-xl p-5">
+            <div className="h-6 w-3/4 bg-zinc-200/80 rounded" />
+            <div className="h-8 w-40 bg-zinc-200/80 rounded" />
+            <div className="h-20 bg-zinc-200/60 rounded-lg" />
+            <div className="h-11 bg-zinc-200/80 rounded-lg" />
           </div>
         </div>
       </div>
@@ -80,22 +83,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   if (notFound || !product) {
     return (
-      <div className="max-w-lg mx-auto my-12 bg-white rounded-2xl border border-zinc-200/80 p-8 text-center space-y-4 shadow-xs">
-        <div className="w-12 h-12 mx-auto rounded-full bg-zinc-100 text-zinc-500 flex items-center justify-center">
-          <svg width="22" height="22" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor">
+      <div role="status" className="max-w-lg mx-auto my-10 bg-white rounded-xl border border-zinc-200/80 p-6 text-center space-y-3">
+        <div className="w-10 h-10 mx-auto rounded-full bg-zinc-100 text-zinc-500 flex items-center justify-center">
+          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
           </svg>
         </div>
-        <h1 className="text-lg font-bold text-zinc-900">Không tìm thấy sản phẩm hoặc tin đăng đã bị gỡ</h1>
-        <p className="text-sm text-zinc-500">
-          Liên kết có thể đã hết hạn hoặc người bán đã gỡ tin khỏi GudMarket.
+        <h1 className="text-base font-bold text-zinc-900">Không tìm thấy sản phẩm này</h1>
+        <p className="text-xs text-zinc-500">
+          Tin đăng đã bị người bán gỡ hoặc đường dẫn không hợp lệ — Quay lại trang chủ để xem sản phẩm khác.
         </p>
         <button
           type="button"
           onClick={onBack}
-          className="h-10 px-5 bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
+          className="h-9 px-4 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-lg transition-colors cursor-pointer"
         >
-          ← Quay lại
+          Quay lại trang chủ
         </button>
       </div>
     );
@@ -112,17 +115,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const mainImage = images[activeImageIdx] || images[0];
   const isOwner = currentUser?.id === product.sellerId;
   const isAvailable = product.status === 'AVAILABLE';
+  const sellerName = product.sellerName || 'Thành viên GudMarket';
+  const sellerInitial = sellerName.split(' ').slice(-1)[0]?.[0]?.toUpperCase() || 'G';
+  const postedDate = new Date(product.createdAt).toLocaleDateString('vi-VN');
 
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb Bar */}
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-zinc-500">
+    <div className="space-y-4">
+      {/* Compact Breadcrumb Bar */}
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
         <button
           type="button"
           onClick={onBack}
           className="font-medium text-zinc-700 hover:text-zinc-900 transition-colors cursor-pointer"
         >
-          ← Quay lại
+          Trang chủ
         </button>
         <span className="text-zinc-300" aria-hidden="true">/</span>
         <button
@@ -136,108 +142,156 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         <span className="text-zinc-900 font-medium truncate max-w-xs sm:max-w-md">{product.title}</span>
       </nav>
 
-      {/* Main 2-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Left Column: Media Gallery */}
-        <div className="lg:col-span-7 space-y-3">
-          <div className="aspect-[4/3] bg-zinc-100 rounded-2xl overflow-hidden border border-zinc-200/80 relative">
-            {mainImage ? (
-              <img
-                src={mainImage}
-                alt={product.title}
-                className={`w-full h-full object-cover ${product.status === 'SOLD' ? 'grayscale' : ''}`}
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-sm text-zinc-400">
-                Chưa có hình ảnh
+      {/* 2-Column 60% / 40% Desktop Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
+        {/* Left Column (~60%): Product Images + Detailed Description */}
+        <div className="space-y-4 min-w-0">
+          <div className="bg-white rounded-xl border border-zinc-200/80 p-3 space-y-2.5">
+            <div className="aspect-[4/3] bg-zinc-100 rounded-lg overflow-hidden relative">
+              {mainImage ? (
+                <img
+                  src={mainImage}
+                  alt={product.title}
+                  className={`w-full h-full object-cover ${product.status === 'SOLD' ? 'grayscale' : ''}`}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400">
+                  Chưa có hình ảnh
+                </div>
+              )}
+            </div>
+
+            {product.imageUrls.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                {product.imageUrls.map((url, idx) => (
+                  <button
+                    key={`${url}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveImageIdx(idx)}
+                    aria-label={`Xem ảnh ${idx + 1}`}
+                    className={`w-16 h-16 rounded-lg overflow-hidden border-2 flex-shrink-0 transition-all cursor-pointer ${
+                      idx === activeImageIdx
+                        ? 'border-emerald-700 ring-2 ring-emerald-700/15'
+                        : 'border-zinc-200/80 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={url} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {product.imageUrls.length > 1 && (
-            <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-              {product.imageUrls.map((url, idx) => (
-                <button
-                  key={`${url}-${idx}`}
-                  type="button"
-                  onClick={() => setActiveImageIdx(idx)}
-                  aria-label={`Xem ảnh ${idx + 1}`}
-                  className={`w-20 h-16 rounded-xl overflow-hidden border-2 flex-shrink-0 transition-all cursor-pointer ${
-                    idx === activeImageIdx
-                      ? 'border-zinc-900 ring-2 ring-zinc-900/10'
-                      : 'border-zinc-200/80 opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  <img src={url} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
+          {/* Detailed Description & Specs */}
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-900">Mô tả chi tiết sản phẩm</h2>
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-zinc-50 border border-zinc-200/60 text-xs">
+              <div>
+                <dt className="text-zinc-500">Danh mục</dt>
+                <dd className="font-medium text-zinc-900 truncate mt-0.5">{categoryLabel}</dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500">Tình trạng</dt>
+                <dd className="font-medium text-zinc-900 truncate mt-0.5">
+                  {product.condition === 'like_new' ? 'Như mới' : 'Đang dùng tốt'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500">Khu vực</dt>
+                <dd className="font-medium text-zinc-900 truncate mt-0.5">{product.sellerLocation || 'Toàn quốc'}</dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500">Ngày đăng</dt>
+                <dd className="font-medium text-zinc-900 tabular-nums mt-0.5">{postedDate}</dd>
+              </div>
+            </dl>
+            <p className="text-sm text-zinc-700 leading-relaxed whitespace-pre-line">
+              {product.description}
+            </p>
+          </section>
         </div>
 
-        {/* Right Column: Info & Actions */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 space-y-4 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200/70 text-xs font-medium">
-                {conditionLabel}
-              </span>
-              <span className={`px-2.5 py-1 rounded-full border text-xs font-medium ${statusInfo.badgeClass}`}>
-                {statusInfo.label}
-              </span>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 leading-snug tracking-tight">
-              {product.title}
-            </h1>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-2xl sm:text-3xl font-bold text-zinc-900 tabular-nums">
-                {formatCurrency(product.price)}
-              </span>
+        {/* Right Column (~40%, Sticky): Title, Price, Seller, Escrow Badge, Buy CTA */}
+        <aside className="lg:sticky lg:top-20 space-y-3.5">
+          <div className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200/70 text-[11px] font-medium">
+                  {conditionLabel}
+                </span>
+                <span className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${statusInfo.badgeClass}`}>
+                  {statusInfo.label}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="h-8 px-3 rounded-lg border border-zinc-200/80 bg-zinc-50 hover:bg-zinc-100 text-xs font-medium text-zinc-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-7 px-2.5 rounded-md border border-zinc-200/80 bg-zinc-50 hover:bg-zinc-100 text-[11px] font-medium text-zinc-700 inline-flex items-center gap-1 transition-colors cursor-pointer"
               >
-                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor">
+                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
                 </svg>
-                <span>{copied ? 'Đã chép link' : 'Sao chép link sản phẩm'}</span>
+                <span>{copied ? 'Đã sao chép' : 'Sao chép liên kết'}</span>
               </button>
             </div>
 
-            {/* Seller Info */}
-            <div className="rounded-xl bg-zinc-50 border border-zinc-200/70 p-3.5 flex items-center justify-between gap-3 text-xs">
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-semibold text-zinc-900 truncate">
-                  Người bán: {product.sellerName || 'Thành viên GudMarket'}
-                </p>
-                <p className="text-zinc-500">
-                  Khu vực: {product.sellerLocation || 'Toàn quốc'}
-                </p>
-              </div>
-              <span className="text-zinc-500 flex-shrink-0 tabular-nums">
-                Đăng {new Date(product.createdAt).toLocaleDateString('vi-VN')}
+            <h1 className="text-lg sm:text-xl font-bold text-zinc-900 leading-snug tracking-tight">
+              {product.title}
+            </h1>
+
+            <div className="flex items-baseline justify-between gap-3 py-1 border-y border-zinc-100">
+              <span className="text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums">
+                {formatCurrency(product.price)}
+              </span>
+              <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
+                Miễn phí bảo vệ 48h
               </span>
             </div>
 
-            {/* Action Area */}
+            {/* Seller Info */}
+            <div className="rounded-lg bg-zinc-50 border border-zinc-200/70 p-3 flex items-center gap-3 text-xs">
+              <span className="w-9 h-9 rounded-full bg-zinc-900 text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
+                {sellerInitial}
+              </span>
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <p className="font-semibold text-zinc-900 truncate">{sellerName}</p>
+                <p className="text-zinc-500 truncate">
+                  {product.sellerLocation || 'Toàn quốc'} · Đăng {postedDate}
+                </p>
+              </div>
+            </div>
+
+            {/* Transaction Protection Badge & Summary */}
+            <div className="rounded-lg bg-emerald-50/70 border border-emerald-200/80 p-3 space-y-2">
+              <div className="flex items-center gap-2 text-emerald-900 font-semibold text-xs">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="text-emerald-700 flex-shrink-0" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.57-.598-3.75h-.152c-3.196 0-6.1-1.249-8.25-3.286zm0 13.036h.008v.008H12v-.008z" />
+                </svg>
+                <span>Thanh toán đảm bảo · Giữ tiền hộ 48 giờ</span>
+              </div>
+              <ol className="space-y-1 text-[11px] text-emerald-950/80">
+                <li>1. Sàn giữ hộ 100% tiền thanh toán, chưa chuyển ngay cho người bán.</li>
+                <li>2. Sau khi nhận hàng, bạn có 48 giờ kiểm tra thực tế.</li>
+                <li>3. Sai mô tả được hoàn tiền 100% về ví GudMarket.</li>
+              </ol>
+            </div>
+
+            {/* Primary Action */}
             {!isAvailable ? (
               <button
                 type="button"
                 disabled
-                className="w-full h-11 px-4 rounded-xl bg-zinc-100 text-zinc-500 border border-zinc-200 text-sm font-medium cursor-not-allowed"
+                className="w-full h-11 px-4 rounded-lg bg-zinc-100 text-zinc-500 border border-zinc-200 text-sm font-medium cursor-not-allowed"
               >
                 Sản phẩm đang được giao dịch hoặc đã bán
               </button>
             ) : isOwner ? (
-              <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-4 space-y-2.5">
+              <div className="rounded-lg bg-zinc-50 border border-zinc-200/80 p-3 space-y-2">
                 <p className="text-xs font-medium text-zinc-700">Đây là tin đăng của bạn</p>
                 <button
                   type="button"
                   onClick={onOpenMyListings}
-                  className="w-full h-10 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium transition-colors cursor-pointer"
+                  className="w-full h-10 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium transition-colors cursor-pointer"
                 >
                   Quản lý tin của tôi
                 </button>
@@ -246,44 +300,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => onBuyProduct(product)}
-                className="w-full h-12 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+                className="w-full h-11 px-5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
               >
-                Mua ngay an toàn (Giữ tiền hộ 48h)
+                Mua với thanh toán đảm bảo
               </button>
             )}
           </div>
-
-          {/* 48h Buyer Protection Box */}
-          <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
-              <span>Bảo vệ người mua GudMarket 48h</span>
-            </div>
-            <ul className="space-y-2 text-xs text-emerald-950/80">
-              <li className="flex items-start gap-2">
-                <span className="font-bold text-emerald-700">1.</span>
-                <span><strong>Giữ tiền hộ an toàn:</strong> Tiền được giữ trên sàn, không chuyển ngay cho người bán.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="font-bold text-emerald-700">2.</span>
-                <span><strong>Kiểm tra 48 giờ:</strong> Nhận hàng xong bạn có 48 giờ dùng thử và đối chiếu mô tả.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="font-bold text-emerald-700">3.</span>
-                <span><strong>Hoàn tiền 100% nếu sai mô tả:</strong> Dễ dàng gửi yêu cầu hoàn tiền kèm video mở hộp.</span>
-              </li>
-            </ul>
-          </div>
-        </div>
+        </aside>
       </div>
-
-      {/* Detailed Description Card */}
-      <section className="bg-white rounded-2xl border border-zinc-200/80 p-5 sm:p-6 space-y-3">
-        <h2 className="text-base font-semibold text-zinc-900">Mô tả chi tiết sản phẩm</h2>
-        <p className="text-sm text-zinc-700 leading-relaxed whitespace-pre-line">
-          {product.description}
-        </p>
-      </section>
     </div>
   );
 };

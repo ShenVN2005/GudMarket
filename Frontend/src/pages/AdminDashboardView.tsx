@@ -203,12 +203,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" strokeWidth="2.2" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>
-            <span>Quay lại trang chủ chợ</span>
+            <span>Quay lại trang chủ</span>
           </button>
           <div className="flex items-center gap-2.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
             <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-              Admin Dashboard
+              Quản trị sàn
             </h1>
           </div>
         </div>
@@ -506,7 +506,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <div className="bg-white border border-zinc-200/90 rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
                 <span>Bảng đối soát &amp; cân đối tiền quỹ thời gian thực</span>
               </h2>
               <button

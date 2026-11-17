@@ -101,7 +101,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" strokeWidth="2.2" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>
-            <span>Quay lại trang chủ chợ</span>
+            <span>Quay lại trang chủ</span>
           </button>
           <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
             Ví GudMarket
@@ -159,7 +159,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               onClick={() => setIsWithdrawOpen(true)}
               className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
             >
-              Rút tiền ngay →
+              Rút tiền về ngân hàng
             </button>
           </div>
         </div>
@@ -176,7 +176,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             </p>
           </div>
           <div className="pt-4 mt-2 border-t border-zinc-100 text-xs text-zinc-500">
-            Số tiền đang trong lệnh rút ngân hàng hoặc bảo đảm giao dịch
+            Số tiền đang xử lý rút hoặc tạm giữ cho đơn hàng đang giao dịch
           </div>
         </div>
       </div>
@@ -386,7 +386,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-zinc-600">
               <thead>
-                <tr className="border-b border-zinc-100 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">
+                <tr className="border-b border-zinc-100 text-xs text-zinc-500 font-semibold">
                   <th className="py-2.5 px-3">Thời gian</th>
                   <th className="py-2.5 px-3">Nội dung giao dịch</th>
                   <th className="py-2.5 px-3 text-right">Biến động</th>

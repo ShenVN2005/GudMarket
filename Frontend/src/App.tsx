@@ -42,6 +42,15 @@ const VIEW_TO_PATH: Record<ViewMode, string> = {
 
 const PROTECTED_VIEWS: ViewMode[] = ['CHECKOUT', 'ORDERS', 'WALLET', 'MY_LISTINGS', 'ADMIN'];
 
+const CATALOG_CATEGORIES = [
+  { id: 'all', name: 'Tất cả' },
+  { id: 'tech', name: 'Điện tử & Công nghệ' },
+  { id: 'furniture', name: 'Nội thất & Bàn ghế' },
+  { id: 'kitchen', name: 'Gia dụng & Nhà bếp' },
+  { id: 'fashion', name: 'Thời trang & Phụ kiện' },
+  { id: 'camera', name: 'Máy ảnh & Sưu tầm' },
+] as const;
+
 function parseLocation(pathname = window.location.pathname, search = window.location.search) {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
@@ -120,6 +129,7 @@ export function App() {
   const [checkoutOrderId, setCheckoutOrderId] = useState<string | undefined>(() => parseLocation().orderId);
   const [redirectParam, setRedirectParam] = useState<string | undefined>(() => parseLocation().redirect);
   const [products, setProducts] = useState<Product[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
   const [orders, setOrders] = useState<Order[]>([]);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequest[]>([]);
@@ -251,7 +261,10 @@ export function App() {
         .then((liveProds) => {
           if (isMounted && liveProds) setProducts(liveProds);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (isMounted) setIsLoadingProducts(false);
+        });
 
       if (getAuthToken()) {
         loadUserData();
@@ -546,7 +559,7 @@ export function App() {
     try {
       const created = await apiClient.createProduct(data);
       setProducts((prev) => [created, ...prev]);
-      alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên chợ.');
+      alert('Đăng bán thành công! Món đồ của bạn đã hiển thị trên GudMarket.');
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Đăng bán thất bại');
     }
@@ -573,6 +586,27 @@ export function App() {
     navigateView('CATALOG');
   };
 
+  const hasDefaultConditions =
+    selectedConditions.length === 2 &&
+    selectedConditions.includes('like_new') &&
+    selectedConditions.includes('good');
+  const hasActiveFilters =
+    searchTerm.trim() !== '' ||
+    activeCategory !== 'all' ||
+    selectedLocation !== 'all' ||
+    sortBy !== 'newest' ||
+    !hasDefaultConditions;
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setActiveCategory('all');
+    setSelectedLocation('all');
+    setSelectedConditions(['like_new', 'good']);
+    setSortBy('newest');
+  };
+
+  const activeCatLabel = CATALOG_CATEGORIES.find((c) => c.id === activeCategory)?.name;
+
   return (
     <div className="min-h-screen flex flex-col font-sans pb-16 text-zinc-900 selection:bg-zinc-900 selection:text-white">
       <AtmosphericBackground />
@@ -583,38 +617,31 @@ export function App() {
           <p className="flex items-center gap-2 font-medium truncate">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 flex-shrink-0" aria-hidden="true" />
             <span className="truncate">
-              GudMarket giữ tiền hộ bạn: Sau khi nhận hàng, bạn có 48 giờ để kiểm tra trước khi tiền chuyển cho người bán
+              Thanh toán qua GudMarket được giữ hộ 48 giờ sau khi nhận hàng trước khi chuyển cho người bán.
             </span>
           </p>
-          <div className="hidden sm:flex items-center gap-5 text-zinc-500 font-medium flex-shrink-0">
-            <a href="#quy-dinh" className="hover:text-zinc-900 transition-colors">Cách thức giữ tiền</a>
-            <a href="#chinh-sach-48h" className="hover:text-zinc-900 transition-colors">Chính sách 48h kiểm hàng</a>
-          </div>
         </div>
       </div>
 
       {/* 2. HEADER */}
-      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-zinc-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-0 sm:h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-6">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-zinc-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 md:py-0 md:h-15 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-4">
           <button
             type="button"
             onClick={() => navigateView('CATALOG')}
-            className="flex items-center gap-2.5 flex-shrink-0 rounded-lg cursor-pointer"
+            className="flex items-center gap-2 flex-shrink-0 rounded-lg cursor-pointer"
           >
             <span className="w-7 h-7 rounded-lg bg-zinc-900 text-white text-xs font-bold inline-flex items-center justify-center tracking-tight">
               GM
             </span>
-            <span className="text-lg font-bold tracking-tight text-zinc-900">GudMarket</span>
-            <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-100 text-[11px] font-medium text-zinc-600">
-              Chợ đồ cũ an toàn
-            </span>
+            <span className="text-base sm:text-lg font-bold tracking-tight text-zinc-900">GudMarket</span>
           </button>
 
-          {/* Search Bar */}
+          {/* Centered Search Bar */}
           <form
             onSubmit={(e) => e.preventDefault()}
             role="search"
-            className="order-3 sm:order-none w-full sm:w-auto sm:flex-1 max-w-md"
+            className="order-3 md:order-none w-full md:flex-1 md:max-w-xl md:mx-auto"
           >
             <label htmlFor="search-input" className="sr-only">Tìm kiếm sản phẩm</label>
             <div className="relative">
@@ -623,13 +650,13 @@ export function App() {
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm điện thoại, bàn ghế, đồ gia dụng, máy ảnh…"
-                className="w-full h-10 bg-zinc-100/80 border border-transparent focus:bg-white focus:border-zinc-300 rounded-full pl-10 pr-4 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none"
+                placeholder="Tìm điện thoại, laptop, bàn ghế, máy ảnh…"
+                className="w-full h-9 bg-zinc-100 border border-zinc-200/70 focus:bg-white focus:border-zinc-900 rounded-lg pl-9 pr-8 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none"
               />
               <svg
-                width="16"
-                height="16"
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none"
+                width="15"
+                height="15"
+                className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none"
                 fill="none"
                 viewBox="0 0 24 24"
                 strokeWidth="2"
@@ -638,24 +665,45 @@ export function App() {
               >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
               </svg>
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded text-zinc-400 hover:text-zinc-900 inline-flex items-center justify-center text-xs cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
             </div>
           </form>
 
-          {/* User Nav */}
-          <nav aria-label="Điều hướng người dùng" className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
+          {/* Right Action Group: Primary CTA + Wallet + Account */}
+          <nav aria-label="Điều hướng người dùng" className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
+              className="h-9 px-3 sm:px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+            >
+              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" strokeWidth="2.4" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
+              <span>Đăng tin</span>
+            </button>
+
             {currentUser ? (
               <>
                 <button
                   type="button"
                   onClick={() => navigateView('WALLET')}
                   aria-label="Xem ví GudMarket"
-                  className={`inline-flex h-9 px-3 items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                  className={`inline-flex h-9 px-2.5 items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     currentView === 'WALLET'
                       ? 'bg-zinc-900 text-white border-zinc-900'
                       : 'text-zinc-700 bg-zinc-100/90 hover:bg-zinc-200/80 border-zinc-200/80'
                   }`}
                 >
-                  <span className="hidden md:inline">Số dư ví:</span>
+                  <span className="hidden lg:inline">Ví:</span>
                   <span className="font-bold tabular-nums">
                     {formatCurrency(currentUser.balance)}
                   </span>
@@ -663,11 +711,12 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => navigateView('ORDERS')}
-                  className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors cursor-pointer ${
+                  className={`h-9 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                     currentView === 'ORDERS' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
                   }`}
                 >
-                  <span>Đơn hàng</span>
+                  <span className="hidden sm:inline">Đơn hàng</span>
+                  <span className="sm:hidden">Đơn</span>
                   {activeOrdersCount > 0 && (
                     <span
                       className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums leading-none ${
@@ -687,7 +736,7 @@ export function App() {
                     type="button"
                     onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                     aria-label="Menu tài khoản"
-                    className={`h-9 px-2.5 rounded-xl flex items-center gap-2 transition-colors cursor-pointer border ${
+                    className={`h-9 px-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border ${
                       currentUser.role === 'ADMIN'
                         ? 'bg-emerald-50 border-emerald-300/90 hover:bg-emerald-100/80 text-emerald-950'
                         : 'border-zinc-200/80 hover:bg-zinc-100 text-zinc-900'
@@ -708,20 +757,21 @@ export function App() {
                         : 'U'}
                     </div>
                     <span
-                      className={`hidden sm:inline text-sm font-semibold max-w-[100px] truncate ${
+                      className={`hidden md:inline text-xs font-semibold max-w-[90px] truncate ${
                         currentUser.role === 'ADMIN' ? 'text-emerald-950' : 'text-zinc-900'
                       }`}
                     >
                       {currentUser.fullName.split(' ').slice(-1)[0]}
                     </span>
                     <svg
-                      width="13"
-                      height="13"
+                      width="12"
+                      height="12"
                       fill="none"
                       viewBox="0 0 24 24"
                       strokeWidth="2.5"
                       stroke="currentColor"
                       className={currentUser.role === 'ADMIN' ? 'text-emerald-700' : 'text-zinc-400'}
+                      aria-hidden="true"
                     >
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
                     </svg>
@@ -743,9 +793,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => navigateView('LOGIN')}
-                className="h-9 px-4 text-xs font-medium text-zinc-900 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors cursor-pointer"
+                className="h-9 px-3.5 text-xs font-semibold text-zinc-900 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors cursor-pointer"
               >
-                Đăng nhập / Đăng ký
+                Đăng nhập
               </button>
             )}
           </nav>
@@ -753,7 +803,7 @@ export function App() {
       </header>
 
       {/* 3. MAIN BODY */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1 w-full">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex-1 w-full">
         {PROTECTED_VIEWS.includes(currentView) && isAuthLoading ? (
           <div className="py-16 text-center text-sm text-zinc-500">
             Đang tải dữ liệu tài khoản...
@@ -856,333 +906,354 @@ export function App() {
             onBackToMarketplace={() => navigateView('CATALOG')}
           />
         ) : (
-          <div className="space-y-6">
-            {/* Hero Section (hidden when searching) */}
-            {searchTerm.trim() === '' && (
-              <section className="rounded-2xl bg-zinc-900 text-white p-6 sm:p-8 border border-zinc-800 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                <div className="lg:col-span-7 space-y-4">
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                    An toàn C2C · Giữ tiền hộ 48 giờ
-                  </span>
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-balance">
-                    Mua bán đồ cũ an tâm, kiểm hàng 48h mới trả tiền.
-                  </h1>
-                  <p className="text-sm text-zinc-300 leading-relaxed max-w-xl">
-                    GudMarket giữ hộ 100% tiền thanh toán trên sàn. Bạn nhận hàng, kiểm tra thực tế trong 48 giờ — đúng mô tả mới chuyển tiền cho người bán, sai mô tả hoàn tiền 100%.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('catalog-listing')?.scrollIntoView({ behavior: 'smooth' })}
-                      className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors cursor-pointer"
-                    >
-                      Khám phá tin đăng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
-                      className="h-10 px-5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 text-sm font-semibold transition-colors cursor-pointer"
-                    >
-                      + Đăng bán đồ cũ
-                    </button>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 space-y-2.5">
-                  {[
-                    {
-                      step: '1. Chuyển tiền vào sàn giữ hộ',
-                      desc: 'Thanh toán qua VietQR hoặc số dư ví, tiền được khóa an toàn.',
-                    },
-                    {
-                      step: '2. Nhận & kiểm tra hàng 48h',
-                      desc: 'Thoải mái kiểm tra ngoại hình, chức năng món đồ tại nhà.',
-                    },
-                    {
-                      step: '3. Đúng mô tả mới giải ngân',
-                      desc: 'Xác nhận hài lòng mới chuyển tiền; sai mô tả hoàn tiền 100%.',
-                    },
-                  ].map((item) => (
-                    <div
-                      key={item.step}
-                      className="bg-zinc-800/80 border border-zinc-700/80 rounded-xl p-3.5 space-y-0.5"
-                    >
-                      <p className="text-xs font-semibold text-emerald-300">{item.step}</p>
-                      <p className="text-xs text-zinc-300">{item.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Quick Category Strip */}
-            <section aria-label="Danh mục nhanh">
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                {[
-                  {
-                    id: 'tech',
-                    name: 'Đồ điện tử & Công nghệ',
-                    iconPath: 'M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25',
-                  },
-                  {
-                    id: 'furniture',
-                    name: 'Nội thất & Bàn ghế',
-                    iconPath: 'M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z',
-                  },
-                  {
-                    id: 'kitchen',
-                    name: 'Đồ gia dụng & Nhà bếp',
-                    iconPath: 'M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z',
-                  },
-                  {
-                    id: 'fashion',
-                    name: 'Thời trang & Phụ kiện',
-                    iconPath: 'M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z',
-                  },
-                  {
-                    id: 'camera',
-                    name: 'Máy ảnh & Sưu tầm',
-                    iconPath: 'M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z',
-                  },
-                ].map((cat) => {
+          <div className="space-y-3">
+            {/* Mobile Compact Filter Bar (< md) to avoid pushing product grid below the fold */}
+            <section aria-label="Bộ lọc nhanh trên di động" className="md:hidden space-y-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {CATALOG_CATEGORIES.map((cat) => {
                   const active = activeCategory === cat.id;
-                  const count = availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
                   return (
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => setActiveCategory(active ? 'all' : cat.id)}
-                      className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                      aria-pressed={active}
+                      onClick={() => setActiveCategory(cat.id)}
+                      className={`h-8 px-3 rounded-full text-xs font-medium flex-shrink-0 transition-colors cursor-pointer ${
                         active
-                          ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
-                          : 'bg-white hover:bg-zinc-50 text-zinc-800 border-zinc-200/80'
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-white border border-zinc-200/80 text-zinc-700'
                       }`}
                     >
-                      <span
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                          active ? 'bg-zinc-800 text-emerald-300' : 'bg-zinc-100 text-zinc-600'
-                        }`}
-                      >
-                        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" d={cat.iconPath} />
-                        </svg>
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-semibold truncate">{cat.name}</span>
-                        <span className={`block text-[11px] tabular-nums ${active ? 'text-zinc-300' : 'text-zinc-500'}`}>
-                          {count} tin đăng
-                        </span>
-                      </span>
+                      {cat.name}
                     </button>
                   );
                 })}
               </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <SearchableLocationSelect
+                    id="location-filter-mobile"
+                    value={selectedLocation}
+                    onChange={setSelectedLocation}
+                    includeAll
+                    placeholder="Toàn quốc"
+                  />
+                </div>
+                <select
+                  aria-label="Sắp xếp sản phẩm"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
+                  className="h-9 bg-white border border-zinc-200/90 rounded-lg px-2 text-xs font-medium text-zinc-800 cursor-pointer"
+                >
+                  <option value="newest">Mới nhất</option>
+                  <option value="price_asc">Giá tăng</option>
+                  <option value="price_desc">Giá giảm</option>
+                </select>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="h-9 px-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/80 text-xs font-semibold flex-shrink-0 cursor-pointer"
+                  >
+                    Xóa bộ lọc
+                  </button>
+                )}
+              </div>
             </section>
 
-            <div id="catalog-listing" className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-            {/* FILTER SIDEBAR */}
-            <aside aria-label="Bộ lọc sản phẩm" className="order-2 lg:order-1 lg:col-span-3 space-y-6">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 px-3 mb-2">Danh mục</p>
-                <ul className="space-y-0.5">
-                  {[
-                    { id: 'all', name: 'Tất cả mặt hàng' },
-                    { id: 'tech', name: 'Đồ điện tử & Công nghệ' },
-                    { id: 'furniture', name: 'Nội thất & Bàn ghế' },
-                    { id: 'kitchen', name: 'Đồ gia dụng & Nhà bếp' },
-                    { id: 'fashion', name: 'Thời trang & Phụ kiện' },
-                    { id: 'camera', name: 'Máy ảnh & Sưu tầm' },
-                  ].map((cat) => {
-                    const active = activeCategory === cat.id;
-                    const count =
-                      cat.id === 'all'
-                        ? availableProducts.length
-                        : availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
-                    return (
-                      <li key={cat.id}>
-                        <button
-                          type="button"
-                          onClick={() => setActiveCategory(cat.id)}
-                          className={`w-full flex items-center justify-between text-sm rounded-lg px-3 py-2 transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-zinc-900 text-white font-medium'
-                              : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
-                          }`}
-                        >
-                          <span>{cat.name}</span>
-                          <span className={`text-xs tabular-nums ${active ? 'text-zinc-400' : 'text-zinc-400'}`}>
-                            {count}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-
-              <div className="pt-5 border-t border-zinc-200/80">
-                <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="location-filter" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Khu vực người bán
-                  </label>
-                  {selectedLocation !== 'all' && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLocation('all')}
-                      className="text-[11px] text-zinc-500 hover:text-zinc-900 cursor-pointer underline"
-                    >
-                      Bỏ lọc
-                    </button>
-                  )}
+            {/* Desktop 2-Column E-Commerce Layout (Left Filter Sidebar + Right Product Grid) */}
+            <div className="grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)] gap-5 lg:gap-6 items-start">
+              {/* LEFT SIDEBAR FILTER (Desktop >= md) */}
+              <aside aria-label="Bộ lọc sản phẩm" className="hidden md:block space-y-4 text-xs sticky top-20">
+                {/* Categories */}
+                <div>
+                  <h2 className="text-xs font-bold text-zinc-900 mb-2">Danh mục liên quan</h2>
+                  <ul className="space-y-1">
+                    {CATALOG_CATEGORIES.map((cat) => {
+                      const active = activeCategory === cat.id;
+                      const count =
+                        cat.id === 'all'
+                          ? availableProducts.length
+                          : availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
+                      return (
+                        <li key={cat.id}>
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setActiveCategory(cat.id)}
+                            className={`w-full py-1 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              active
+                                ? 'text-emerald-700 font-semibold'
+                                : 'text-zinc-600 hover:text-zinc-900'
+                            }`}
+                          >
+                            <span className="truncate">{cat.name}</span>
+                            <span className="text-[11px] text-zinc-400 tabular-nums">{count}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-                <SearchableLocationSelect
-                  id="location-filter"
-                  value={selectedLocation}
-                  onChange={setSelectedLocation}
-                  includeAll
-                  placeholder="Toàn quốc"
-                />
-              </div>
 
-              <div className="pt-5 border-t border-zinc-200/80">
-                <fieldset>
-                  <legend className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Tình trạng</legend>
+                {/* Location */}
+                <div className="pt-3.5 border-t border-zinc-200/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="location-filter" className="text-xs font-bold text-zinc-900">
+                      Khu vực
+                    </label>
+                    {selectedLocation !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedLocation('all')}
+                        className="text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        Tất cả
+                      </button>
+                    )}
+                  </div>
+                  <SearchableLocationSelect
+                    id="location-filter"
+                    value={selectedLocation}
+                    onChange={setSelectedLocation}
+                    includeAll
+                    placeholder="Toàn quốc"
+                  />
+                </div>
+
+                {/* Condition */}
+                <fieldset className="pt-3.5 border-t border-zinc-200/80 space-y-2">
+                  <legend className="text-xs font-bold text-zinc-900">Tình trạng</legend>
                   <div className="space-y-1.5">
-                    <label className="min-h-[32px] flex items-center gap-2.5 text-sm text-zinc-600 hover:text-zinc-900 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={selectedConditions.includes('like_new')}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedConditions((prev) => [...prev, 'like_new']);
-                          } else {
-                            setSelectedConditions((prev) => prev.filter((c) => c !== 'like_new'));
-                          }
-                        }}
-                        className="w-4 h-4 rounded border-zinc-300"
-                      />
-                      <span>Còn như mới (95% – 99%)</span>
-                    </label>
-                    <label className="min-h-[32px] flex items-center gap-2.5 text-sm text-zinc-600 hover:text-zinc-900 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={selectedConditions.includes('good')}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedConditions((prev) => [...prev, 'good']);
-                          } else {
-                            setSelectedConditions((prev) => prev.filter((c) => c !== 'good'));
-                          }
-                        }}
-                        className="w-4 h-4 rounded border-zinc-300"
-                      />
-                      <span>Đang dùng tốt, trầy nhẹ</span>
-                    </label>
+                    {[
+                      { id: 'like_new', label: 'Còn như mới (95–99%)' },
+                      { id: 'good', label: 'Đang dùng tốt' },
+                    ].map((cond) => {
+                      const checked = selectedConditions.includes(cond.id);
+                      return (
+                        <label
+                          key={cond.id}
+                          className="flex items-center gap-2 text-xs text-zinc-700 hover:text-zinc-900 cursor-pointer select-none"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedConditions((prev) => [...prev, cond.id]);
+                              } else if (selectedConditions.length > 1) {
+                                setSelectedConditions((prev) => prev.filter((c) => c !== cond.id));
+                              }
+                            }}
+                            className="w-3.5 h-3.5 rounded border-zinc-300 accent-emerald-700"
+                          />
+                          <span>{cond.label}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </fieldset>
-              </div>
-            </aside>
 
-            {/* PRODUCT LISTING SECTION */}
-            <section className="order-1 lg:order-2 lg:col-span-9 space-y-4">
-              {/* Single-row Catalog Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <h2 className="text-xl font-semibold text-zinc-900 tracking-tight">Tin đăng mới nhất</h2>
-                <div className="flex items-center gap-2 text-xs">
-                  <label htmlFor="sort-by" className="text-zinc-500 font-medium">Sắp xếp:</label>
-                  <select
-                    id="sort-by"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
-                    className="h-8 bg-white border border-zinc-200/80 hover:border-zinc-300 rounded-lg px-2.5 text-xs font-medium text-zinc-800 cursor-pointer transition-colors"
-                  >
-                    <option value="newest">Mới đăng gần nhất</option>
-                    <option value="price_asc">Giá thấp đến cao</option>
-                    <option value="price_desc">Giá cao đến thấp</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Product Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 pt-1">
-                {filteredProducts.map((p) => {
-                  const isAvailable = p.status === 'AVAILABLE';
-                  const isReserved = p.status === 'RESERVED';
-                  const isSold = p.status === 'SOLD';
-
-                  return (
-                    <article
-                      key={p.id}
-                      className={`group relative bg-white rounded-xl border overflow-hidden transition-all duration-200 flex flex-col ${
-                        isReserved
-                          ? 'border-emerald-500/70 shadow-xs'
-                          : isSold
-                          ? 'border-zinc-200/80 opacity-75'
-                          : 'border-zinc-200/80 hover:border-zinc-300 hover:shadow-md'
-                      }`}
+                {hasActiveFilters && (
+                  <div className="pt-3 border-t border-zinc-200/80">
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="w-full h-8 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <div className="aspect-[4/3] bg-zinc-100 overflow-hidden relative">
-                        <img
-                          src={p.imageUrls[0]}
-                          alt={p.title}
-                          className={`w-full h-full object-cover transition-transform duration-300 ${
-                            isSold ? 'grayscale' : 'group-hover:scale-[1.02]'
+                      Xóa tất cả bộ lọc
+                    </button>
+                  </div>
+                )}
+              </aside>
+
+              {/* RIGHT MAIN RESULTS & PRODUCT GRID */}
+              <div className="min-w-0 space-y-3.5">
+                {/* Results Header + Sort Bar */}
+                <div className="pb-3 border-b border-zinc-200/80 flex flex-wrap items-end justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <h1 className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight truncate">
+                      {searchTerm.trim()
+                        ? `Kết quả cho "${searchTerm.trim()}"`
+                        : activeCategory !== 'all' && activeCatLabel
+                        ? activeCatLabel
+                        : 'Tất cả sản phẩm trên GudMarket'}
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                      <span className="tabular-nums">
+                        Tìm thấy <strong className="font-semibold text-zinc-800">{filteredProducts.length}</strong> sản phẩm
+                      </span>
+                      <span className="text-zinc-300" aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                        Giữ tiền hộ 48h
+                      </span>
+                      {hasActiveFilters && (
+                        <>
+                          {selectedLocation !== 'all' && (
+                            <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px] font-medium">
+                              {selectedLocation}
+                            </span>
+                          )}
+                          {!hasDefaultConditions && (
+                            <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px] font-medium">
+                              {selectedConditions.includes('like_new') ? 'Như mới' : 'Dùng tốt'}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={resetFilters}
+                            className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 underline cursor-pointer"
+                          >
+                            Xóa bộ lọc
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="hidden md:flex items-center gap-2 text-xs flex-shrink-0">
+                    <label htmlFor="sort-by" className="text-zinc-500 font-medium">
+                      Sắp xếp theo:
+                    </label>
+                    <select
+                      id="sort-by"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
+                      className="h-9 bg-white border border-zinc-200/90 hover:border-zinc-300 rounded-lg px-2.5 text-xs font-medium text-zinc-800 cursor-pointer transition-colors"
+                    >
+                      <option value="newest">Mới đăng gần nhất</option>
+                      <option value="price_asc">Giá thấp đến cao</option>
+                      <option value="price_desc">Giá cao đến thấp</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Product Grid / Skeleton / Empty State */}
+                {isLoadingProducts && products.length === 0 ? (
+                  <div
+                    aria-busy="true"
+                    aria-label="Đang tải danh sách sản phẩm"
+                    className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"
+                  >
+                    {Array.from({ length: 8 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="bg-white rounded-xl border border-zinc-200/80 overflow-hidden animate-pulse"
+                      >
+                        <div className="aspect-square bg-zinc-200/70" />
+                        <div className="p-2.5 space-y-2">
+                          <div className="h-3.5 bg-zinc-200/80 rounded w-11/12" />
+                          <div className="h-3.5 bg-zinc-200/70 rounded w-2/3" />
+                          <div className="h-4 bg-zinc-200/90 rounded w-1/2 mt-1" />
+                          <div className="h-3 bg-zinc-100 rounded w-full pt-1" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredProducts.length === 0 ? (
+                  <div
+                    role="status"
+                    className="bg-white rounded-xl border border-zinc-200/80 py-12 px-4 text-center space-y-3"
+                  >
+                    <div className="w-11 h-11 mx-auto rounded-full bg-zinc-100 text-zinc-400 flex items-center justify-center">
+                      <svg width="20" height="20" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                      </svg>
+                    </div>
+                    <h2 className="text-sm font-semibold text-zinc-900">
+                      {hasActiveFilters
+                        ? 'Chưa có sản phẩm nào khớp bộ lọc — Xóa bộ lọc để xem tất cả'
+                        : 'Chưa có sản phẩm nào đang mở bán'}
+                    </h2>
+                    <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                      {hasActiveFilters
+                        ? 'Thay đổi từ khóa, chọn khu vực khác hoặc xóa bộ lọc hiện tại.'
+                        : 'Hãy quay lại sau hoặc bấm Đăng tin để rao bán món đồ đầu tiên.'}
+                    </p>
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        Xóa bộ lọc
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    id="catalog-listing"
+                    className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"
+                  >
+                    {filteredProducts.map((p) => {
+                      const isAvailable = p.status === 'AVAILABLE';
+                      const isReserved = p.status === 'RESERVED';
+                      const isSold = p.status === 'SOLD';
+                      const conditionText = p.condition === 'like_new' ? 'Như mới' : 'Dùng tốt';
+                      const shortDate = new Date(p.createdAt).toLocaleDateString('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                      });
+
+                      return (
+                        <article
+                          key={p.id}
+                          className={`group relative bg-white rounded-xl border overflow-hidden transition-colors flex flex-col ${
+                            isReserved
+                              ? 'border-emerald-500/70'
+                              : isSold
+                              ? 'border-zinc-200/80 opacity-75'
+                              : 'border-zinc-200/80 hover:border-zinc-300'
                           }`}
-                        />
-                        {!isAvailable && (
-                          <span className="absolute top-2.5 right-2.5 backdrop-blur-md bg-white/90 text-zinc-900 border border-black/5 text-xs font-medium px-2.5 py-1 rounded-full shadow-2xs">
-                            {isReserved ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                                Đang giao dịch
+                        >
+                          <div className="aspect-square bg-zinc-100 overflow-hidden relative">
+                            <img
+                              src={p.imageUrls[0]}
+                              alt={p.title}
+                              loading="lazy"
+                              className={`w-full h-full object-cover ${isSold ? 'grayscale' : ''}`}
+                            />
+                            {!isAvailable && (
+                              <span className="absolute top-2 right-2 backdrop-blur-md bg-white/90 text-zinc-900 border border-black/5 text-[11px] font-medium px-2 py-0.5 rounded-full">
+                                {isReserved ? 'Đang giao dịch' : 'Đã bán'}
                               </span>
-                            ) : (
-                              'Đã bán'
                             )}
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-4 flex-1 flex flex-col justify-between">
-                        <div>
-                          <h2 className="text-sm font-medium text-zinc-900 line-clamp-1">
-                            <button
-                              type="button"
-                              onClick={() => openProductDetail(p)}
-                              className="text-left after:absolute after:inset-0 cursor-pointer"
-                            >
-                              {p.title}
-                            </button>
-                          </h2>
-                          <p className="text-xs text-zinc-500 mt-1">{p.description}</p>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-2">
-                          <span className={`text-base font-semibold tabular-nums ${isSold ? 'line-through text-zinc-400' : 'text-zinc-900'}`}>
-                            {formatCurrency(p.price)}
-                          </span>
-                          {isAvailable && (
-                            <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                              <span>Giữ tiền hộ 48h</span>
-                            </span>
-                          )}
-                          {isReserved && (
-                            <span className="bg-emerald-600 text-white text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                              <span>Đang giao dịch</span>
-                            </span>
-                          )}
-                          {isSold && (
-                            <span className="bg-zinc-100 text-zinc-600 border border-zinc-200/60 text-[11px] font-medium px-2 py-0.5 rounded-full">
-                              Đã bán
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
+                          </div>
+
+                          <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
+                            <div className="space-y-1">
+                              <h2 className="text-xs sm:text-[13px] font-medium text-zinc-900 line-clamp-2 leading-snug min-h-[2.4em]">
+                                <button
+                                  type="button"
+                                  onClick={() => openProductDetail(p)}
+                                  className="text-left after:absolute after:inset-0 cursor-pointer"
+                                >
+                                  {p.title}
+                                </button>
+                              </h2>
+                              <p
+                                className={`text-sm sm:text-base font-bold tabular-nums ${
+                                  isSold ? 'line-through text-zinc-400' : 'text-emerald-700'
+                                }`}
+                              >
+                                {formatCurrency(p.price)}
+                              </p>
+                            </div>
+
+                            <div className="pt-1 flex items-center justify-between gap-1.5 text-[11px] text-zinc-500">
+                              <span className="flex-shrink-0 tabular-nums">
+                                {conditionText} · {shortDate}
+                              </span>
+                              <span className="truncate text-right">{p.sellerLocation || 'Toàn quốc'}</span>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </section>
             </div>
           </div>
         )}
@@ -1204,13 +1275,9 @@ export function App() {
       />
 
       {/* 5. FOOTER */}
-      <footer className="mt-16 border-t border-zinc-200/80 bg-white py-8 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© 2026 GudMarket — Chợ mua bán đồ cũ, giữ tiền hộ an toàn 48 giờ.</p>
-          <div className="flex gap-6">
-            <a href="#dieu-khoan" className="hover:text-zinc-900 transition-colors">Điều khoản giao dịch</a>
-            <a href="#quy-dinh-hoan-tien" className="hover:text-zinc-900 transition-colors">Báo lỗi / Yêu cầu hoàn tiền</a>
-          </div>
+      <footer className="mt-16 border-t border-zinc-200/80 bg-white py-6 text-xs text-zinc-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <p>© 2026 GudMarket — Mua bán đồ cũ với thanh toán giữ hộ 48 giờ.</p>
         </div>
       </footer>
     </div>

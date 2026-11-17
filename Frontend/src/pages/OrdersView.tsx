@@ -139,7 +139,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" strokeWidth="2.2" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>
-            <span>Quay lại trang chủ chợ</span>
+            <span>Quay lại trang chủ</span>
           </button>
           <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
             Đơn hàng của tôi
@@ -234,18 +234,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
             </svg>
           </div>
-          <p className="text-sm font-semibold text-zinc-900">Không tìm thấy đơn hàng nào</p>
+          <p className="text-sm font-semibold text-zinc-900">Chưa có đơn hàng nào trong mục này</p>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
             {activeTab === 'BUY'
-              ? 'Bạn chưa có đơn mua nào trong mục này. Hãy khám phá các món đồ cũ chất lượng tại trang chủ!'
-              : 'Bạn chưa có đơn bán nào trong mục này. Khi có người mua sản phẩm của bạn, đơn hàng sẽ hiển thị tại đây.'}
+              ? 'Xem các sản phẩm đang mở bán trên GudMarket để bắt đầu giao dịch với thanh toán giữ hộ 48 giờ.'
+              : 'Khi có người đặt mua sản phẩm bạn đăng bán, đơn hàng sẽ hiển thị tại đây để bạn theo dõi.'}
           </p>
           <button
             type="button"
             onClick={onBackToMarketplace}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
           >
-            Khám phá chợ đồ cũ
+            Xem sản phẩm
           </button>
         </div>
       ) : (

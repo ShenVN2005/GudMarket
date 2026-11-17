@@ -214,14 +214,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   if (productError && !activeOrder) {
     return (
       <div className="max-w-lg mx-auto my-12 bg-white rounded-2xl border border-zinc-200/80 p-8 text-center space-y-4">
-        <h1 className="text-lg font-bold text-zinc-900">Không thể tải thông tin sản phẩm</h1>
-        <p className="text-sm text-zinc-500">Sản phẩm có thể đã bị gỡ hoặc đường dẫn không hợp lệ.</p>
+        <h1 className="text-lg font-bold text-zinc-900">Không tải được thông tin sản phẩm</h1>
+        <p className="text-sm text-zinc-500">Sản phẩm đã bị gỡ hoặc đường dẫn không còn hiệu lực — Quay lại trang chủ để xem sản phẩm khác.</p>
         <button
           type="button"
           onClick={onBackToMarketplace}
           className="h-10 px-5 bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
         >
-          ← Quay lại
+          Quay lại trang chủ
         </button>
       </div>
     );
@@ -244,7 +244,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           onClick={() => onBackToProduct(product)}
           className="h-10 px-5 bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
         >
-          ← Quay lại sản phẩm
+          Quay lại sản phẩm
         </button>
       </div>
     );
@@ -268,11 +268,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           onClick={() => (orderId ? onOpenOrders() : onBackToProduct(product))}
           className="text-xs sm:text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
         >
-          {orderId ? '← Quay lại Đơn hàng' : '← Quay lại chi tiết sản phẩm'}
+          {orderId ? 'Quay lại Đơn hàng' : 'Quay lại sản phẩm'}
         </button>
 
         {/* 3-Step Progress Bar */}
-        <ol className="flex items-center gap-2 sm:gap-3 text-xs">
+        <ol className="flex items-center gap-2 text-xs">
           {[
             '1. Xác nhận đơn hàng',
             '2. Thanh toán',
@@ -281,20 +281,18 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             const isCurrent = idx === stepIndex;
             const isDone = idx < stepIndex;
             return (
-              <React.Fragment key={label}>
-                <li
-                  className={`px-2.5 py-1 rounded-full font-medium transition-colors ${
-                    isCurrent
-                      ? 'bg-zinc-900 text-white'
-                      : isDone
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                      : 'bg-zinc-100 text-zinc-500'
-                  }`}
-                >
-                  {label}
-                </li>
-                {idx < 2 && <span className="text-zinc-300 hidden sm:inline" aria-hidden="true">→</span>}
-              </React.Fragment>
+              <li
+                key={label}
+                className={`px-2.5 py-1 rounded-full font-medium transition-colors ${
+                  isCurrent
+                    ? 'bg-zinc-900 text-white'
+                    : isDone
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                    : 'bg-zinc-100 text-zinc-500'
+                }`}
+              >
+                {label}
+              </li>
             );
           })}
         </ol>
@@ -433,9 +431,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             {/* 4-Step Protection Timeline */}
             <section className="rounded-2xl bg-white border border-zinc-200/80 p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Quy trình bảo vệ 4 bước 48h
-                </p>
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Quy trình giữ tiền hộ 48 giờ
+                </h2>
                 <span className="text-xs font-medium text-emerald-700">GudMarket giữ tiền hộ bạn</span>
               </div>
               <ol className="space-y-2.5 text-xs">
@@ -518,7 +516,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         <section className="max-w-2xl mx-auto bg-white rounded-2xl border border-zinc-200/80 p-6 sm:p-8 space-y-6 shadow-xs">
           <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <p className="text-xs font-semibold text-zinc-900">
                 Đang giữ sản phẩm cho bạn · Mã đơn GM{activeOrder.orderCode}
               </p>
               <p className="text-xs text-zinc-600 mt-0.5">Mã thanh toán tự động hết hạn sau</p>
@@ -636,7 +634,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               </span>
             </div>
             <h1 className="text-2xl font-bold text-zinc-900 text-balance">
-              GudMarket đang giữ hộ <span className="text-emerald-700 tabular-nums">{formatCurrency(activeOrder.amount)}</span>
+              GudMarket đang giữ hộ {formatCurrency(activeOrder.amount)}
             </h1>
             <p className="text-sm text-zinc-600 leading-relaxed">
               Kiểm tra hàng thoải mái trong 48 giờ sau khi nhận. Nếu hàng đúng mô tả, GudMarket sẽ chuyển tiền cho người bán.
@@ -671,7 +669,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           {/* 72h Shipping Countdown */}
           <div className="rounded-xl border border-zinc-200/80 p-4 flex items-center justify-between gap-4 bg-white">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-xs font-semibold text-zinc-900">
                 Thời gian để người bán gửi hàng
               </p>
               <p className="text-xs text-zinc-500 mt-1">
@@ -690,7 +688,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               onClick={onBackToMarketplace}
               className="h-11 px-4 text-sm font-medium text-zinc-700 bg-white border border-zinc-200/80 hover:bg-zinc-100 rounded-xl transition-colors cursor-pointer"
             >
-              Quay lại trang chủ chợ
+              Quay lại trang chủ
             </button>
             <button
               type="button"

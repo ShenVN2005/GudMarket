@@ -71,13 +71,13 @@ export const MyListingsView: React.FC<MyListingsViewProps> = ({
       {/* Listings Table / Cards */}
       {filtered.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-2xl border border-zinc-200/80 space-y-3">
-          <p className="text-sm font-medium text-zinc-600">Bạn chưa có tin đăng nào trong mục này</p>
+          <p className="text-sm font-medium text-zinc-700">Chưa có tin đăng nào trong mục này — Đăng bán món đồ đầu tiên để bắt đầu.</p>
           <button
             type="button"
             onClick={onOpenCreateModal}
-            className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+            className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
           >
-            + Đăng bán một món đồ cũ ngay
+            Đăng bán đồ cũ
           </button>
         </div>
       ) : (
