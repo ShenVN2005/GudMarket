@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import type { Order } from '../api/types';
 import { formatCurrency } from '../api/types';
 import { apiClient } from '../api/client';
+import { X } from 'lucide-react';
+import { Modal } from './ui/Modal';
+import { CloseButton } from './ui/CloseButton';
+import { useFeedback } from './ui/feedback-context';
 
 interface DisputeModalProps {
   order: Order | null;
@@ -26,6 +30,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
   onClose,
   onSubmitDispute,
 }) => {
+  const feedback = useFeedback();
   const [selectedReason, setSelectedReason] = useState(COMMON_REASONS[0]);
   const [description, setDescription] = useState('');
   const [evidencePreviews, setEvidencePreviews] = useState<string[]>([]);
@@ -48,7 +53,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
         }
       }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Tải file bằng chứng thất bại');
+      feedback.error(err instanceof Error ? err.message : 'Tải file bằng chứng thất bại');
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -69,11 +74,11 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim()) {
-      alert('Vui lòng mô tả chi tiết tình trạng hàng lỗi để GudMarket hỗ trợ bạn tốt nhất!');
+      feedback.error('Vui lòng mô tả chi tiết tình trạng hàng lỗi để GudMarket hỗ trợ bạn tốt nhất!');
       return;
     }
     if (evidencePreviews.length === 0) {
-      alert('Vui lòng cung cấp ít nhất 1 hình ảnh hoặc video mở hộp làm bằng chứng!');
+      feedback.error('Vui lòng cung cấp ít nhất 1 hình ảnh hoặc video mở hộp làm bằng chứng!');
       return;
     }
 
@@ -85,8 +90,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200/90 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden text-zinc-900">
+    <Modal onClose={onClose} label="Báo lỗi / Yêu cầu hoàn tiền" scrollable={false} panelClassName="sm:max-w-xl flex flex-col">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-100 flex items-center justify-between flex-shrink-0">
           <div>
@@ -100,13 +104,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
               Đơn hàng <strong className="text-zinc-900 tabular-nums">GM{order.orderCode}</strong> • {order.productTitle}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer"
-          >
-            ✕
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {/* Scrollable Form Body */}
@@ -181,9 +179,9 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
                       type="button"
                       onClick={() => handleRemoveEvidence(index)}
                       aria-label="Xóa file này"
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white text-[10px] flex items-center justify-center opacity-80 group-hover:opacity-100 hover:bg-rose-600 transition-colors cursor-pointer"
+                      className="absolute top-1 right-1 w-7 h-7 rounded-full bg-zinc-900/80 text-white flex items-center justify-center opacity-90 group-hover:opacity-100 hover:bg-rose-600 transition-colors cursor-pointer"
                     >
-                      ✕
+                      <X className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
                     </button>
                   </div>
                 );
@@ -255,8 +253,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

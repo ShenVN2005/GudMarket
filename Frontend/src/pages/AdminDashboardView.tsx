@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import type { Product, Order, WithdrawRequest, User, FundReconciliation } from '../api/types';
 import { formatCurrency, ORDER_STATUS_LABELS, PRODUCT_STATUS_LABELS } from '../api/types';
 import { apiClient } from '../api/client';
+import { Modal } from '../components/ui/Modal';
+import { CloseButton } from '../components/ui/CloseButton';
+import { useFeedback } from '../components/ui/feedback-context';
 
 interface AdminDashboardViewProps {
   products: Product[];
@@ -32,6 +35,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onRejectWithdraw,
   onBackToMarketplace,
 }) => {
+  const feedback = useFeedback();
   const [activeTab, setActiveTab] = useState<AdminTab>('PRODUCTS');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [selectedQrWithdraw, setSelectedQrWithdraw] = useState<WithdrawRequest | null>(null);
@@ -88,7 +92,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUserEmail || !newUserPassword || !newUserFullName) {
-      alert('Vui lòng nhập đầy đủ thông tin');
+      feedback.error('Vui lòng nhập đầy đủ thông tin');
       return;
     }
     try {
@@ -106,13 +110,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setNewUserRole('USER');
       setNotice(`Đã tạo tài khoản ${created.role === 'ADMIN' ? 'Quản trị viên (ADMIN)' : 'Người dùng'} thành công!`);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Lỗi tạo tài khoản');
+      feedback.error(err instanceof Error ? err.message : 'Lỗi tạo tài khoản');
     }
   };
 
   const handleToggleRole = async (targetUser: User) => {
     const newRole: 'USER' | 'ADMIN' = targetUser.role === 'ADMIN' ? 'USER' : 'ADMIN';
-    if (!confirm(`Bạn có chắc muốn đổi quyền của ${targetUser.email} thành ${newRole}?`)) return;
+    const ok = await feedback.confirm({
+      title: 'Đổi quyền tài khoản?',
+      message: `Tài khoản ${targetUser.email} sẽ được chuyển thành ${newRole}.`,
+      confirmLabel: 'Đổi quyền',
+    });
+    if (!ok) return;
     try {
       await apiClient.updateAdminUser(targetUser.id, { role: newRole });
       setAdminUsers((prev) =>
@@ -120,22 +129,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       );
       setNotice(`Đã đổi quyền của ${targetUser.email} thành ${newRole}`);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Lỗi cập nhật quyền');
+      feedback.error(err instanceof Error ? err.message : 'Lỗi cập nhật quyền');
     }
   };
 
   const handleDeleteUser = async (targetUser: User) => {
     if (targetUser.email === 'admin@admin.com') {
-      alert('Không thể xóa tài khoản Quản trị viên gốc (admin@admin.com)!');
+      feedback.error('Không thể xóa tài khoản Quản trị viên gốc (admin@admin.com)!');
       return;
     }
-    if (!confirm(`Bạn có chắc muốn xóa vĩnh viễn tài khoản ${targetUser.email}?`)) return;
+    const ok = await feedback.confirm({
+      title: 'Xóa vĩnh viễn tài khoản?',
+      message: `Tài khoản ${targetUser.email} sẽ bị xóa và không thể khôi phục.`,
+      confirmLabel: 'Xóa tài khoản',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await apiClient.deleteAdminUser(targetUser.id);
       setAdminUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
       setNotice(`Đã xóa tài khoản ${targetUser.email}`);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Lỗi xóa tài khoản');
+      feedback.error(err instanceof Error ? err.message : 'Lỗi xóa tài khoản');
     }
   };
 
@@ -180,8 +195,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setTimeout(loadReconciliation, 800);
   };
 
-  const handleRejectWithdrawal = (id: string) => {
-    const reason = prompt('Nhập lý do từ chối lệnh rút tiền (VD: Sai số tài khoản / Tên không khớp):');
+  const handleRejectWithdrawal = async (id: string) => {
+    const reason = await feedback.prompt({
+      title: 'Từ chối lệnh rút tiền',
+      message: 'Số tiền sẽ được hoàn lại vào ví người dùng.',
+      inputLabel: 'Lý do từ chối (không bắt buộc)',
+      placeholder: 'VD: Sai số tài khoản / Tên không khớp',
+      confirmLabel: 'Từ chối lệnh rút',
+      tone: 'danger',
+      required: false,
+    });
     if (reason === null) return;
     onRejectWithdraw(id, reason);
     setSelectedQrWithdraw(null);
@@ -760,17 +783,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* Modal Thêm tài khoản mới */}
       {isCreateUserOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200/90 w-full max-w-md p-6 space-y-4 text-zinc-900">
+        <Modal onClose={() => setIsCreateUserOpen(false)} label="Thêm tài khoản mới" panelClassName="sm:max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
               <h3 className="font-bold text-sm text-zinc-900">Thêm tài khoản mới vào hệ thống</h3>
-              <button
-                type="button"
-                onClick={() => setIsCreateUserOpen(false)}
-                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
+              <CloseButton onClick={() => setIsCreateUserOpen(false)} />
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
@@ -838,23 +854,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* VietQR Payout Modal for Admin */}
       {selectedQrWithdraw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200/90 w-full max-w-sm p-6 text-center space-y-4 text-zinc-900">
+        <Modal onClose={() => setSelectedQrWithdraw(null)} label="Mã VietQR chuyển tiền" panelClassName="sm:max-w-sm p-6 text-center space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
               <h3 className="font-bold text-sm text-zinc-900">Mã VietQR chuyển tiền tự động</h3>
-              <button
-                type="button"
-                onClick={() => setSelectedQrWithdraw(null)}
-                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
+              <CloseButton onClick={() => setSelectedQrWithdraw(null)} />
             </div>
 
             <div className="space-y-1 text-xs">
@@ -896,8 +904,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Đã chuyển khoản thành công
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

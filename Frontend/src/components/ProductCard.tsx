@@ -20,7 +20,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
 
   return (
     <article
-      className={`group relative bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col ${
+      className={`group relative bg-white rounded-xl overflow-hidden shadow-sm ring-1 ring-zinc-900/[0.04] hover:shadow-lg hover:shadow-zinc-900/[0.08] hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 transition-[box-shadow,transform] duration-200 ease-out flex flex-col has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-emerald-600 has-[button:focus-visible]:ring-offset-2 ${
         isReserved ? 'ring-2 ring-emerald-500/70' : isSold ? 'opacity-75' : ''
       }`}
     >
@@ -29,7 +29,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
           src={p.imageUrls[0]}
           alt={p.title}
           loading="lazy"
-          className={`w-full h-full object-cover ${isSold ? 'grayscale' : ''}`}
+          decoding="async"
+          width={400}
+          height={400}
+          className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] motion-reduce:transform-none ${
+            isSold ? 'grayscale' : ''
+          }`}
         />
         <span className="absolute top-2 left-2 text-[11px] font-medium px-2 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
           {conditionText}
@@ -46,7 +51,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
           <button
             type="button"
             onClick={() => onSelect(p)}
-            className="block w-full text-left line-clamp-2 after:absolute after:inset-0 cursor-pointer"
+            className="block w-full text-left line-clamp-2 after:absolute after:inset-0 cursor-pointer focus-visible:outline-none group-hover:text-emerald-800 transition-colors"
           >
             {p.title}
           </button>

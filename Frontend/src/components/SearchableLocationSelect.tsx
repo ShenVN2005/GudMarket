@@ -132,7 +132,7 @@ export const SearchableLocationSelect: React.FC<SearchableLocationSelectProps> =
         <div
           className={`absolute z-50 ${
             isHeader ? 'w-64 right-0 left-auto' : 'left-0 right-0'
-          } mt-1.5 bg-white border border-zinc-200 rounded-xl shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-100`}
+          } mt-1.5 bg-white border border-zinc-200 rounded-xl shadow-lg overflow-hidden animate-slide-down`}
         >
           {/* Search Input Bar */}
           <div className="p-1.5 border-b border-zinc-100 bg-zinc-50/70">

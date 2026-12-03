@@ -3,6 +3,7 @@ import type { Product, Order, User } from '../api/types';
 import { formatCurrency } from '../api/types';
 import { apiClient } from '../api/client';
 import { CountdownTimer } from '../components/CountdownTimer';
+import { useFeedback } from '../components/ui/feedback-context';
 
 type CheckoutStep = 'CONFIRM' | 'VIETQR_PAYMENT' | 'ESCROW_CONFIRMED';
 
@@ -29,6 +30,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onBackToMarketplace,
   onOrderUpdated,
 }) => {
+  const feedback = useFeedback();
   const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null);
   const [productError, setProductError] = useState(false);
 
@@ -124,7 +126,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const handleConfirmOrder = async () => {
     if (!product) return;
     if (!recipientName.trim() || !recipientPhone.trim() || !shippingAddress.trim()) {
-      alert('Vui lòng nhập đầy đủ thông tin nhận hàng (Họ tên, SĐT, Địa chỉ)!');
+      feedback.error('Vui lòng nhập đầy đủ thông tin nhận hàng (Họ tên, SĐT, Địa chỉ)!');
       return;
     }
 
@@ -172,7 +174,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         await onOrderUpdatedRef.current();
       }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Không thể thực hiện đơn hàng');
+      feedback.error(err instanceof Error ? err.message : 'Không thể thực hiện đơn hàng');
     } finally {
       setIsProcessingPayment(false);
     }
@@ -189,7 +191,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         await onOrderUpdatedRef.current();
       }
     } catch (err: unknown) {
-      alert(
+      feedback.error(
         err instanceof Error
           ? err.message
           : 'Chưa ghi nhận thanh toán. Nếu bạn vừa chuyển khoản, vui lòng thử lại sau vài giây.'

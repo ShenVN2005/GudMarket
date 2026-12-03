@@ -12,6 +12,8 @@ import { AdminDashboardView } from './pages/AdminDashboardView';
 import { AuthPage } from './pages/AuthPage';
 import { ProductDetailView } from './pages/ProductDetailView';
 import { CheckoutView } from './pages/CheckoutView';
+import { useFeedback } from './components/ui/feedback-context';
+import { SiteFooter } from './components/SiteFooter';
 import { apiClient, setAuthToken, getAuthToken } from './api/client';
 import { buildProductPath, extractIdFromSlug } from './utils/url';
 import {
@@ -23,6 +25,7 @@ import {
 } from './utils/routing';
 
 export function App() {
+  const feedback = useFeedback();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
   const [currentView, setCurrentView] = useState<ViewMode>(() => parseLocation().view);
@@ -98,6 +101,10 @@ export function App() {
       const currentFull = window.location.pathname + window.location.search;
       if (currentFull !== path) {
         window.history[replace ? 'replaceState' : 'pushState'](null, '', path);
+        // New page → start at the top (back/forward keeps the browser's own scroll restore)
+        if (!replace && window.location.pathname !== new URL(currentFull, window.location.origin).pathname) {
+          window.scrollTo({ top: 0 });
+        }
       }
       syncRouteFromLocation(overrideUser);
     },
@@ -244,9 +251,9 @@ export function App() {
   const runAction = async (task: () => Promise<void>, fallbackErr: string, successMsg?: string) => {
     try {
       await task();
-      if (successMsg) alert(successMsg);
+      if (successMsg) feedback.success(successMsg);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : fallbackErr);
+      feedback.error(err instanceof Error ? err.message : fallbackErr);
     }
   };
 
@@ -262,7 +269,7 @@ export function App() {
       if (updated) {
         setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
         await loadUserData();
-        alert('Đã xác nhận thanh toán thành công! GudMarket đang giữ tiền an toàn.');
+        feedback.success('Đã xác nhận thanh toán thành công! GudMarket đang giữ tiền an toàn.');
       }
     }, 'Không thể kiểm tra thanh toán');
 
@@ -297,11 +304,18 @@ export function App() {
       await loadUserData();
     }, 'Không thể xác nhận nhận hàng trả', 'Đã xác nhận nhận lại hàng thành công! Hệ thống đã hoàn tiền cho người mua.');
 
-  const handleDisputeReturn = (orderId: string) => {
-    const reason = prompt('Nhập lý do hàng trả bị hư hỏng hoặc tráo đổi:');
-    if (!reason?.trim()) return;
+  const handleDisputeReturn = async (orderId: string) => {
+    const reason = await feedback.prompt({
+      title: 'Báo cáo hàng trả có vấn đề',
+      message: 'Mô tả rõ tình trạng hư hỏng hoặc tráo đổi để Admin GudMarket kiểm tra và xử lý.',
+      inputLabel: 'Lý do',
+      placeholder: 'VD: Màn hình bị nứt, không phải máy ban đầu…',
+      confirmLabel: 'Gửi báo cáo',
+      tone: 'danger',
+    });
+    if (!reason) return;
     return runAction(async () => {
-      await apiClient.disputeReturn(orderId, reason.trim());
+      await apiClient.disputeReturn(orderId, reason);
       setOrders(await apiClient.getOrders());
     }, 'Không thể khiếu nại hàng trả', 'Đã ghi nhận báo cáo hàng trả bị hư hỏng/tráo đổi! Admin GudMarket sẽ trực tiếp kiểm tra và xử lý.');
   };
@@ -401,7 +415,13 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col font-sans pb-16 bg-[#F4F5F7] text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="min-h-screen flex flex-col font-sans bg-canvas text-zinc-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-zinc-900 focus:text-white focus:text-sm focus:font-semibold"
+      >
+        Bỏ qua đến nội dung chính
+      </a>
       <AtmosphericBackground />
 
       <Navbar
@@ -456,9 +476,15 @@ export function App() {
         onLogout={handleLogout}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex-1 w-full">
+      <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex-1 w-full focus:outline-none">
         {PROTECTED_VIEWS.includes(currentView) && isAuthLoading ? (
-          <div className="py-16 text-center text-sm text-zinc-500">Đang tải dữ liệu tài khoản...</div>
+          <div role="status" className="py-20 flex flex-col items-center gap-3 text-sm text-zinc-500">
+            <span
+              aria-hidden="true"
+              className="w-8 h-8 rounded-full border-[3px] border-zinc-200 border-t-emerald-600 animate-spin"
+            />
+            Đang tải dữ liệu tài khoản…
+          </div>
         ) : currentView === 'LOGIN' || currentView === 'REGISTER' ? (
           <AuthPage
             mode={currentView}
@@ -613,11 +639,12 @@ export function App() {
         onSubmitDispute={handleSubmitDispute}
       />
 
-      <footer className="relative z-30 mt-16 border-t border-zinc-200/80 bg-white py-6 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <p>© 2026 GudMarket — Mua bán đồ cũ với thanh toán giữ hộ 48 giờ.</p>
-        </div>
-      </footer>
+      <SiteFooter
+        onGoHome={goHome}
+        onOpenSell={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
+        onOpenOrders={() => navigateView('ORDERS')}
+        onOpenWallet={() => navigateView('WALLET')}
+      />
     </div>
   );
 }

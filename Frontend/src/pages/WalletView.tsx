@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { Check } from 'lucide-react';
 import type { User, WalletTransaction, WithdrawRequest } from '../api/types';
 import { formatCurrency, WALLET_TX_LABELS } from '../api/types';
+import { Modal } from '../components/ui/Modal';
+import { CloseButton } from '../components/ui/CloseButton';
+import { useFeedback } from '../components/ui/feedback-context';
 
 interface WalletViewProps {
   user: User;
@@ -38,6 +41,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   onBackToMarketplace,
   onRequestWithdraw,
 }) => {
+  const feedback = useFeedback();
   const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [bankName, setBankName] = useState(POPULAR_BANKS[0]);
   const [accountNo, setAccountNo] = useState('');
@@ -55,19 +59,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!accountNo.trim()) {
-      alert('Vui lòng nhập số tài khoản ngân hàng!');
+      feedback.error('Vui lòng nhập số tài khoản ngân hàng!');
       return;
     }
     if (!accountName.trim()) {
-      alert('Vui lòng nhập tên chủ tài khoản!');
+      feedback.error('Vui lòng nhập tên chủ tài khoản!');
       return;
     }
     if (withdrawAmount < 10000) {
-      alert('Số tiền rút tối thiểu là 10.000 đ!');
+      feedback.error('Số tiền rút tối thiểu là 10.000 đ!');
       return;
     }
     if (withdrawAmount > user.balance) {
-      alert('Số tiền rút vượt quá số dư khả dụng hiện có!');
+      feedback.error('Số tiền rút vượt quá số dư khả dụng hiện có!');
       return;
     }
 
@@ -184,8 +188,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* 3. Withdrawal Modal / Slide Form */}
       {isWithdrawOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200/90 w-full max-w-lg p-5 sm:p-6 text-zinc-900 space-y-4">
+        <Modal onClose={() => setIsWithdrawOpen(false)} label="Rút tiền về ngân hàng" panelClassName="sm:max-w-lg p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-zinc-900">
@@ -195,13 +198,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   Số dư khả dụng: <strong className="text-zinc-900 tabular-nums">{formatCurrency(user.balance)}</strong>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsWithdrawOpen(false)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
+              <CloseButton onClick={() => setIsWithdrawOpen(false)} />
             </div>
 
             <form onSubmit={handleWithdrawSubmit} className="space-y-4">
@@ -325,8 +322,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* 4. Active Withdraw Requests List */}

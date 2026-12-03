@@ -442,7 +442,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => onEnterFilterCategory(cat.id)}
-                    className="bg-white shadow-sm hover:shadow-md transition-shadow border-0 rounded-xl p-3 text-left flex items-center gap-3 cursor-pointer"
+                    className="group bg-white shadow-sm ring-1 ring-zinc-900/[0.04] hover:shadow-md hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 transition-[box-shadow,transform] duration-200 rounded-xl p-3 min-h-[60px] text-left flex items-center gap-3 cursor-pointer"
                   >
                     <span className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${cat.iconBgClass}`}>
                       <svg width="18" height="18" fill="none" viewBox="0 0 24 24" strokeWidth="1.9" stroke="currentColor" aria-hidden="true">
@@ -450,7 +450,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       </svg>
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold text-zinc-900 truncate">{cat.name}</span>
+                      <span className="block text-xs font-semibold text-zinc-900 leading-snug line-clamp-2 sm:line-clamp-1 group-hover:text-emerald-800 transition-colors">{cat.name}</span>
                       <span className="block text-[11px] text-zinc-500 tabular-nums">{count} sản phẩm</span>
                     </span>
                   </button>
@@ -625,12 +625,12 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           </section>
 
           {/* Desktop 2-Column E-Commerce Layout (Left Filter Sidebar + Right Product Grid) */}
-          <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)] lg:grid-cols-[235px_minmax(0,1fr)] gap-5 lg:gap-6 items-start">
-            {/* LEFT SIDEBAR FILTER (Desktop >= md, fixed in place while scrolling) */}
-            <div className="hidden md:block">
+          <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)] lg:grid-cols-[235px_minmax(0,1fr)] gap-5 lg:gap-6 items-start md:min-h-[calc(100vh-6rem)]">
+            {/* LEFT SIDEBAR FILTER (Desktop >= md, sticky until the footer reaches it) */}
+            <div className="hidden md:block self-stretch">
               <aside
                 aria-label="Bộ lọc sản phẩm"
-                className="md:fixed md:top-24 md:w-[210px] lg:w-[235px] bg-white p-3.5 rounded-xl shadow-sm space-y-3 text-xs z-20"
+                className="[@media(min-height:700px)]:sticky top-24 bg-white p-3.5 rounded-xl shadow-sm space-y-3 text-xs z-20"
               >
                 {/* Categories */}
                 <div>

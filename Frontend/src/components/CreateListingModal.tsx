@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { SearchableLocationSelect } from './SearchableLocationSelect';
 import { apiClient } from '../api/client';
+import { X } from 'lucide-react';
+import { Modal } from './ui/Modal';
+import { CloseButton } from './ui/CloseButton';
 
 interface CreateListingModalProps {
   isOpen: boolean;
@@ -106,17 +109,10 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-zinc-200/80 overflow-hidden text-zinc-900 max-h-[90vh] flex flex-col">
+    <Modal onClose={onClose} label="Đăng bán đồ cũ" scrollable={false} panelClassName="sm:max-w-lg flex flex-col">
         <div className="flex items-center justify-between px-5 h-14 border-b border-zinc-100 flex-shrink-0">
           <h2 className="font-semibold text-sm text-zinc-900">Đăng bán đồ cũ mới</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 w-8 -mr-1 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg cursor-pointer"
-          >
-            ✕
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
@@ -237,10 +233,11 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRemoveImage(idx)}
-                        className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/70 hover:bg-black text-white rounded-full flex items-center justify-center text-[10px] cursor-pointer"
+                        className="absolute top-0.5 right-0.5 w-7 h-7 bg-black/70 hover:bg-rose-600 text-white rounded-full flex items-center justify-center cursor-pointer transition-colors"
                         title="Xóa ảnh"
+                        aria-label={`Xóa ảnh ${idx + 1}`}
                       >
-                        ✕
+                        <X className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -281,7 +278,6 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 };

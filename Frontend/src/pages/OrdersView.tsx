@@ -3,6 +3,9 @@ import type { Order, OrderStatus } from '../api/types';
 import { formatCurrency, ORDER_STATUS_LABELS } from '../api/types';
 import { CountdownTimer } from '../components/CountdownTimer';
 import { apiClient } from '../api/client';
+import { Modal } from '../components/ui/Modal';
+import { CloseButton } from '../components/ui/CloseButton';
+import { useFeedback } from '../components/ui/feedback-context';
 
 interface OrdersViewProps {
   orders: Order[];
@@ -36,6 +39,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onMarkDelivered,
   onSyncPayment,
 }) => {
+  const feedback = useFeedback();
   const [activeTab, setActiveTab] = useState<TabType>('BUY');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('ALL');
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({});
@@ -86,7 +90,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const handleTrackingSubmit = (orderId: string) => {
     const code = trackingInputs[orderId]?.trim();
     if (!code) {
-      alert('Vui lòng nhập mã vận đơn để xác nhận gửi hàng!');
+      feedback.error('Vui lòng nhập mã vận đơn để xác nhận gửi hàng!');
       return;
     }
     if (onUpdateTrackingCode) {
@@ -99,7 +103,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const handleReturnTrackingSubmit = (orderId: string) => {
     const code = returnTrackingInputs[orderId]?.trim();
     if (!code) {
-      alert('Vui lòng nhập mã vận đơn gửi trả hàng!');
+      feedback.error('Vui lòng nhập mã vận đơn gửi trả hàng!');
       return;
     }
     if (onSubmitReturnTracking) {
@@ -676,17 +680,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       )}
       {/* MODAL XÁC NHẬN PHÁT HÀNG KÈM BẰNG CHỨNG (POD) CHO NGƯỜI BÁN */}
       {podOrderId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-zinc-200/80 overflow-hidden text-zinc-900 p-5 space-y-4">
+        <Modal onClose={() => setPodOrderId(null)} label="Xác nhận hàng đã phát tới nơi" panelClassName="sm:max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
               <h3 className="font-bold text-sm text-zinc-900">Xác nhận hàng đã phát tới nơi (POD)</h3>
-              <button
-                type="button"
-                onClick={() => setPodOrderId(null)}
-                className="w-7 h-7 text-zinc-400 hover:text-zinc-900 rounded-lg flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
+              <CloseButton onClick={() => setPodOrderId(null)} />
             </div>
 
             <div className="text-xs text-zinc-600 space-y-1.5 bg-amber-50 p-3 rounded-xl border border-amber-200/70">
@@ -779,8 +776,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 Gửi bằng chứng & Bắt đầu 48h kiểm tra
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

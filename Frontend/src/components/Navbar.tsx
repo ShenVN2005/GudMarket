@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import type { User } from '../api/types';
 import { formatCurrency } from '../api/types';
 import type { ViewMode } from '../utils/routing';
 import { SearchableLocationSelect } from './SearchableLocationSelect';
 import { UserMenuDropdown } from './UserMenuDropdown';
+import { X } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -37,16 +38,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
 }) => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const closeUserMenu = useCallback(() => setIsUserMenuOpen(false), []);
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-zinc-200/80 shadow-xs">
+    <header className="sticky top-0 z-30 bg-white/90 supports-[backdrop-filter]:bg-white/80 backdrop-blur-md border-b border-zinc-200/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 md:py-0 md:h-[76px] flex flex-wrap md:flex-nowrap items-center justify-between gap-3 md:gap-5">
         <button
           type="button"
           onClick={onGoHome}
-          className="flex items-center gap-2.5 flex-shrink-0 rounded-lg cursor-pointer"
+          aria-label="GudMarket — Về trang chủ"
+          className="group flex items-center gap-2.5 flex-shrink-0 rounded-lg cursor-pointer"
         >
-          <span className="w-9 h-9 rounded-xl bg-zinc-900 text-white text-sm font-bold inline-flex items-center justify-center tracking-tight">
+          <span className="w-9 h-9 rounded-xl bg-zinc-900 group-hover:bg-emerald-700 transition-colors duration-200 text-white text-sm font-bold inline-flex items-center justify-center tracking-tight">
             GM
           </span>
           <span className="text-lg sm:text-xl font-bold tracking-tight text-zinc-900">GudMarket</span>
@@ -78,9 +81,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onClearSearch}
                 aria-label="Xóa từ khóa tìm kiếm"
-                className="w-6 h-6 rounded text-zinc-400 hover:text-zinc-900 inline-flex items-center justify-center text-xs cursor-pointer flex-shrink-0"
+                className="w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 inline-flex items-center justify-center cursor-pointer flex-shrink-0 transition-colors"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={2.25} aria-hidden="true" />
               </button>
             )}
             <span aria-hidden="true" className="h-5 w-px bg-zinc-200 flex-shrink-0" />
@@ -143,7 +146,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateView('WALLET')}
-                aria-label="Xem ví GudMarket"
+                aria-label={`Ví GudMarket, số dư ${formatCurrency(currentUser.balance)}`}
+                aria-current={currentView === 'WALLET' ? 'page' : undefined}
                 className={`inline-flex h-10 px-3 items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                   currentView === 'WALLET'
                     ? 'bg-zinc-900 text-white border-zinc-900'
@@ -156,6 +160,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateView('ORDERS')}
+                aria-current={currentView === 'ORDERS' ? 'page' : undefined}
                 className={`h-10 px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                   currentView === 'ORDERS'
                     ? 'bg-zinc-900 text-white'
@@ -171,6 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }`}
                   >
                     {activeOrdersCount}
+                    <span className="sr-only"> đơn đang xử lý</span>
                   </span>
                 )}
               </button>
@@ -180,7 +186,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  aria-label="Menu tài khoản"
+                  aria-label={`Menu tài khoản ${currentUser.fullName}`}
+                  aria-haspopup="true"
+                  aria-expanded={isUserMenuOpen}
+                  aria-controls="user-menu-panel"
                   className={`h-10 px-2.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer border ${
                     currentUser.role === 'ADMIN'
                       ? 'bg-emerald-50 border-emerald-300/90 hover:bg-emerald-100/80 text-emerald-950'
@@ -225,7 +234,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <UserMenuDropdown
                   user={currentUser}
                   isOpen={isUserMenuOpen}
-                  onClose={() => setIsUserMenuOpen(false)}
+                  onClose={closeUserMenu}
                   onLogout={onLogout}
                   onOpenAccount={() => onNavigateView('WALLET')}
                   onOpenMyOrders={() => onNavigateView('ORDERS')}
