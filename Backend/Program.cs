@@ -1,4 +1,5 @@
 using System.Data;
+using System.Security.Cryptography;
 using System.Text;
 using Backend.Features.Auth;
 using Backend.Features.Disputes;
@@ -39,8 +40,9 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
 
 // 1. Database Connection (NpgsqlDataSource & IDbConnection for Dapper)
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Host=localhost;Port=5432;Database=gudmarket_db;Username=appuser;Password=REDACTED_DB_PASSWORD";
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required. Configure ConnectionStrings__DefaultConnection or Backend/appsettings.Local.json.");
 
 var dataSource = new NpgsqlDataSourceBuilder(connectionString).Build();
 builder.Services.AddSingleton(dataSource);
@@ -67,9 +69,21 @@ else
 }
 
 // 2. JWT Authentication & Authorization
-var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "REDACTED_JWT_SECRET";
+var jwtSecret = builder.Configuration["Jwt:Secret"];
+var usedEphemeralJwtSecret = false;
+if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret.Length < 32)
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Jwt:Secret is required and must be at least 32 characters in non-Development environments.");
+
+    jwtSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    usedEphemeralJwtSecret = true;
+}
+
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "GudMarket";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "GudMarketApp";
+var jwtSettings = new JwtSettings(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)), jwtIssuer, jwtAudience);
+builder.Services.AddSingleton(jwtSettings);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -80,9 +94,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
+            ValidIssuer = jwtSettings.Issuer,
+            ValidAudience = jwtSettings.Audience,
+            IssuerSigningKey = jwtSettings.SigningKey
         };
     });
 
@@ -95,15 +109,26 @@ builder.Services.AddHttpClient("PayOS", client =>
 builder.Services.AddScoped<PayOsClient>();
 builder.Services.AddHostedService<EscrowCronWorker>();
 
-// 3. CORS Policy for Frontend (Vite: http://localhost:5173)
+// 3. CORS Policy for Frontend
+var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .ToArray() ?? Array.Empty<string>();
+if (configuredOrigins.Length == 0 && builder.Environment.IsDevelopment())
+{
+    configuredOrigins = new[] { "http://localhost:5173", "http://127.0.0.1:5173" };
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
-              .AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowCredentials();
+        if (configuredOrigins.Length > 0)
+        {
+            policy.WithOrigins(configuredOrigins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
     });
 });
 
@@ -139,41 +164,33 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Auto-initialize DB Schema if init.sql exists
-try
+if (usedEphemeralJwtSecret)
 {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<IDbConnection>();
-    var initSqlPath = Path.Combine(app.Environment.ContentRootPath, "Database", "init.sql");
-    if (File.Exists(initSqlPath))
-    {
-        var sql = await File.ReadAllTextAsync(initSqlPath);
-        await db.ExecuteAsync(sql);
-
-        await db.ExecuteAsync(@"
-            ALTER TABLE Products ADD COLUMN IF NOT EXISTS category VARCHAR(64) NOT NULL DEFAULT 'tech';
-            ALTER TABLE Products ADD COLUMN IF NOT EXISTS condition VARCHAR(64) NOT NULL DEFAULT 'good';
-        ");
-
-        // Root Admin: admin@admin.com / password: REDACTED_ADMIN_PASSWORD
-        var adminPasswordHash = BCrypt.Net.BCrypt.HashPassword("REDACTED_ADMIN_PASSWORD");
-        var standardUserHash = BCrypt.Net.BCrypt.HashPassword("123456");
-
-        await db.ExecuteAsync(@"
-            DELETE FROM Users WHERE email = 'admin@gudmarket.local';
-
-            INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
-            VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @AdminHash, 'Admin', 'ADMIN', 10000000, 0)
-            ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @AdminHash, full_name = 'Admin', role = 'ADMIN';
-
-            UPDATE Users SET password_hash = @UserHash WHERE email IN ('nguyenvanan@gmail.com', 'tranminh@gmail.com');
-        ", new { AdminHash = adminPasswordHash, UserHash = standardUserHash });
-        app.Logger.LogInformation("Database schema and seed data initialized successfully.");
-    }
+    app.Logger.LogWarning("Jwt:Secret is not configured; using an ephemeral Development signing key.");
 }
-catch (Exception ex)
+
+// Auto-initialize DB Schema only in Development or when SEED_DEMO_DATA=true
+var shouldSeedDemo = app.Environment.IsDevelopment()
+    || string.Equals(builder.Configuration["SEED_DEMO_DATA"], "true", StringComparison.OrdinalIgnoreCase);
+
+if (shouldSeedDemo)
 {
-    app.Logger.LogWarning(ex, "Could not auto-apply init.sql. Ensure database is running.");
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IDbConnection>();
+        var initSqlPath = Path.Combine(app.Environment.ContentRootPath, "Database", "init.sql");
+        if (File.Exists(initSqlPath))
+        {
+            var sql = await File.ReadAllTextAsync(initSqlPath);
+            await db.ExecuteAsync(sql);
+            app.Logger.LogInformation("Database schema and seed data initialized successfully.");
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Could not auto-apply init.sql. Ensure database is running.");
+    }
 }
 
 // 4. Pipeline Configuration

@@ -132,7 +132,7 @@ VALUES
     ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Admin', 'ADMIN', 10000000, 0),
     ('b0000000-0000-0000-0000-000000000002', 'nguyenvanan@gmail.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Nguyễn Văn An', 'USER', 2500000, 0),
     ('c0000000-0000-0000-0000-000000000003', 'tranminh@gmail.com', '$2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a', 'Trần Minh', 'USER', 5000000, 0)
-ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, full_name = EXCLUDED.full_name, role = EXCLUDED.role;
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO Products (id, seller_id, title, description, price, location, category, condition, image_urls, status)
 VALUES

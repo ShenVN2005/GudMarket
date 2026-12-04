@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Backend.Features.Auth;
 
+public sealed record JwtSettings(SymmetricSecurityKey SigningKey, string Issuer, string Audience);
 public record RegisterRequest(string Email, string Password, string FullName);
 public record LoginRequest(string Email, string Password);
 public record AdminCreateUserRequest(string Email, string Password, string FullName, string Role);
@@ -42,7 +43,7 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth").WithTags("Auth");
 
-        group.MapPost("/register", async (RegisterRequest req, IDbConnection db, IConfiguration config) =>
+        group.MapPost("/register", async (RegisterRequest req, IDbConnection db, JwtSettings jwtSettings) =>
         {
             if (string.IsNullOrWhiteSpace(req.Email) || !req.Email.Contains('@'))
                 return Results.BadRequest(new { message = "Email không hợp lệ" });
@@ -75,12 +76,12 @@ public static class AuthEndpoints
             );
 
             var user = new UserDto(userId, normalizedEmail, req.FullName, role, 0, 0, now, now);
-            var token = GenerateToken(user, config);
+            var token = GenerateToken(user, jwtSettings);
 
             return Results.Ok(new { token, user });
         });
 
-        group.MapPost("/login", async (LoginRequest req, IDbConnection db, IConfiguration config) =>
+        group.MapPost("/login", async (LoginRequest req, IDbConnection db, JwtSettings jwtSettings) =>
         {
             if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
                 return Results.BadRequest(new { message = "Email và mật khẩu không được để trống" });
@@ -92,53 +93,18 @@ public static class AuthEndpoints
             );
 
             if (userRecord == null)
-            {
-                // Auto-seed root admin if logging in with valid root admin credentials
-                if (req.Email.Trim().ToLower() == "admin@admin.com" && req.Password == "REDACTED_ADMIN_PASSWORD")
-                {
-                    var adminHash = BCrypt.Net.BCrypt.HashPassword("REDACTED_ADMIN_PASSWORD");
-                    await db.ExecuteAsync(@"
-                        DELETE FROM Users WHERE email = 'admin@gudmarket.local';
-                        INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)
-                        VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@admin.com', @Hash, 'Admin', 'ADMIN', 10000000, 0)
-                        ON CONFLICT (id) DO UPDATE SET email = 'admin@admin.com', password_hash = @Hash, full_name = 'Admin', role = 'ADMIN';
-                    ", new { Hash = adminHash });
-
-                    userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
-                        @"SELECT id, email, password_hash, full_name, role, balance, locked_balance, created_at, updated_at
-                          FROM Users WHERE email = 'admin@admin.com'"
-                    );
-                }
-            }
-
-            if (userRecord == null)
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
 
             string passwordHash = (string)userRecord.password_hash;
             var isPasswordValid = BCrypt.Net.BCrypt.Verify(req.Password, passwordHash);
 
-            // Special fallback for root admin password refresh
-            if (!isPasswordValid && req.Email.Trim().ToLower() == "admin@admin.com" && req.Password == "REDACTED_ADMIN_PASSWORD")
-            {
-                var newAdminHash = BCrypt.Net.BCrypt.HashPassword("REDACTED_ADMIN_PASSWORD");
-                await db.ExecuteAsync("UPDATE Users SET password_hash = @Hash WHERE email = 'admin@admin.com'", new { Hash = newAdminHash });
-                isPasswordValid = true;
-            }
-
             if (!isPasswordValid)
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
-
-            string fullName = (string)userRecord.full_name;
-            if ((string)userRecord.email == "admin@admin.com" && fullName == "Quản trị viên Hệ thống")
-            {
-                await db.ExecuteAsync("UPDATE Users SET full_name = 'Admin' WHERE email = 'admin@admin.com'");
-                fullName = "Admin";
-            }
 
             var user = new UserDto(
                 (Guid)userRecord.id,
                 (string)userRecord.email,
-                fullName,
+                (string)userRecord.full_name,
                 (string)userRecord.role,
                 (long)userRecord.balance,
                 (long)userRecord.locked_balance,
@@ -146,7 +112,7 @@ public static class AuthEndpoints
                 (DateTime)userRecord.updated_at
             );
 
-            var token = GenerateToken(user, config);
+            var token = GenerateToken(user, jwtSettings);
             return Results.Ok(new { token, user });
         });
 
@@ -366,12 +332,8 @@ public static class AuthEndpoints
         });
     }
 
-    public static string GenerateToken(UserDto user, IConfiguration config)
+    public static string GenerateToken(UserDto user, JwtSettings jwtSettings)
     {
-        var secret = config["Jwt:Secret"] ?? "REDACTED_JWT_SECRET";
-        var issuer = config["Jwt:Issuer"] ?? "GudMarket";
-        var audience = config["Jwt:Audience"] ?? "GudMarketApp";
-
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -380,12 +342,11 @@ public static class AuthEndpoints
             new Claim(ClaimTypes.Role, user.Role)
         };
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var creds = new SigningCredentials(jwtSettings.SigningKey, SecurityAlgorithms.HmacSha256);
 
         var token = new JwtSecurityToken(
-            issuer: issuer,
-            audience: audience,
+            issuer: jwtSettings.Issuer,
+            audience: jwtSettings.Audience,
             claims: claims,
             expires: DateTime.UtcNow.AddDays(7),
             signingCredentials: creds
