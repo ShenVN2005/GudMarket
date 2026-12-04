@@ -1,16 +1,19 @@
 using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Backend.Infrastructure;
 using Dapper;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 namespace Backend.Features.Auth;
 
-public sealed record JwtSettings(SymmetricSecurityKey SigningKey, string Issuer, string Audience);
+public sealed record JwtSettings(SymmetricSecurityKey SigningKey, string Issuer, string Audience, int AccessTokenMinutes = 15);
 public record RegisterRequest(string Email, string Password, string FullName);
 public record LoginRequest(string Email, string Password);
+public record RefreshRequest(string? RefreshToken = null);
 public record AdminCreateUserRequest(string Email, string Password, string FullName, string Role);
 public record AdminUpdateUserRequest(string? FullName, string? Role, string? Password, bool? Unlock = null);
 public class UserDto
@@ -44,13 +47,13 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth").WithTags("Auth");
 
-        group.MapPost("/register", async (RegisterRequest req, IDbConnection db, JwtSettings jwtSettings) =>
+        group.MapPost("/register", async (RegisterRequest req, HttpContext ctx, IDbConnection db, JwtSettings jwtSettings, IHostEnvironment env) =>
         {
             if (!InputValidator.IsValidLength(req.Email, 3, 255) || !req.Email.Contains('@'))
                 return Results.BadRequest(new { message = "Email không hợp lệ" });
 
-            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 6 || req.Password.Length > 128)
-                return Results.BadRequest(new { message = "Mật khẩu phải từ 6 đến 128 ký tự" });
+            if (!InputValidator.IsValidPassword(req.Password))
+                return Results.BadRequest(new { message = "Mật khẩu phải từ 8 đến 128 ký tự, gồm cả chữ và số" });
 
             if (!InputValidator.IsValidLength(req.FullName, 2, 120))
                 return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
@@ -76,13 +79,20 @@ public static class AuthEndpoints
                 new { Id = userId, Email = normalizedEmail, Hash = passwordHash, req.FullName, Role = role, Now = now }
             );
 
-            var user = new UserDto(userId, normalizedEmail, req.FullName, role, 0, 0, now, now);
+            var user = new UserDto(userId, normalizedEmail, req.FullName.Trim(), role, 0, 0, now, now);
             var token = GenerateToken(user, jwtSettings);
+            var refreshToken = await IssueRefreshTokenAsync(userId, db, ctx, env);
 
-            return Results.Ok(new { token, user });
+            return Results.Ok(new
+            {
+                token,
+                refreshToken,
+                expiresInSeconds = jwtSettings.AccessTokenMinutes * 60,
+                user
+            });
         }).RequireRateLimiting("auth");
 
-        group.MapPost("/login", async (LoginRequest req, HttpContext ctx, IDbConnection db, JwtSettings jwtSettings, LoginLockoutService lockout) =>
+        group.MapPost("/login", async (LoginRequest req, HttpContext ctx, IDbConnection db, JwtSettings jwtSettings, LoginLockoutService lockout, IHostEnvironment env) =>
         {
             if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
                 return Results.BadRequest(new { message = "Email và mật khẩu không được để trống" });
@@ -142,8 +152,107 @@ public static class AuthEndpoints
             );
 
             var token = GenerateToken(user, jwtSettings);
-            return Results.Ok(new { token, user });
+            var refreshToken = await IssueRefreshTokenAsync(userId, db, ctx, env);
+            return Results.Ok(new
+            {
+                token,
+                refreshToken,
+                expiresInSeconds = jwtSettings.AccessTokenMinutes * 60,
+                user
+            });
         }).RequireRateLimiting("auth");
+
+        group.MapPost("/refresh", async (RefreshRequest? req, HttpContext ctx, NpgsqlDataSource dataSource, JwtSettings jwtSettings, IHostEnvironment env) =>
+        {
+            var rawRefresh = !string.IsNullOrWhiteSpace(req?.RefreshToken)
+                ? req.RefreshToken.Trim()
+                : ctx.Request.Cookies["gm_refresh"];
+
+            if (string.IsNullOrWhiteSpace(rawRefresh))
+                return Results.Unauthorized();
+
+            var tokenHash = HashRefreshToken(rawRefresh);
+            await using var conn = await dataSource.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+
+            var row = await conn.QuerySingleOrDefaultAsync<(Guid Id, Guid UserId, DateTime ExpiresAt, DateTime? RevokedAt)>(@"
+                SELECT id AS Id, user_id AS UserId, expires_at AS ExpiresAt, revoked_at AS RevokedAt
+                FROM RefreshTokens
+                WHERE token_hash = @Hash
+                FOR UPDATE;",
+                new { Hash = tokenHash },
+                transaction: tx);
+
+            if (row.Id == Guid.Empty || row.RevokedAt != null || row.ExpiresAt <= DateTime.UtcNow)
+            {
+                await tx.RollbackAsync();
+                return Results.Unauthorized();
+            }
+
+            await conn.ExecuteAsync(
+                "UPDATE RefreshTokens SET revoked_at = NOW() WHERE id = @Id;",
+                new { Id = row.Id },
+                transaction: tx);
+
+            var userId = row.UserId;
+            var userRecord = await conn.QuerySingleOrDefaultAsync<dynamic>(@"
+                SELECT id, email, full_name, role, balance, locked_balance, created_at, updated_at
+                FROM Users WHERE id = @Id;",
+                new { Id = userId },
+                transaction: tx);
+
+            if (userRecord == null)
+            {
+                await tx.RollbackAsync();
+                return Results.Unauthorized();
+            }
+
+            var user = new UserDto(
+                (Guid)userRecord.id,
+                (string)userRecord.email,
+                (string)userRecord.full_name,
+                (string)userRecord.role,
+                (long)userRecord.balance,
+                (long)userRecord.locked_balance,
+                (DateTime)userRecord.created_at,
+                (DateTime)userRecord.updated_at);
+
+            var accessToken = GenerateToken(user, jwtSettings);
+            var newRefreshToken = await IssueRefreshTokenAsync(userId, conn, ctx, env, tx);
+            await tx.CommitAsync();
+
+            return Results.Ok(new
+            {
+                token = accessToken,
+                refreshToken = newRefreshToken,
+                expiresInSeconds = jwtSettings.AccessTokenMinutes * 60,
+                user
+            });
+        }).RequireRateLimiting("auth");
+
+        group.MapPost("/logout", async (RefreshRequest? req, HttpContext ctx, IDbConnection db, IHostEnvironment env) =>
+        {
+            var rawRefresh = !string.IsNullOrWhiteSpace(req?.RefreshToken)
+                ? req.RefreshToken.Trim()
+                : ctx.Request.Cookies["gm_refresh"];
+
+            if (!string.IsNullOrWhiteSpace(rawRefresh))
+            {
+                await db.ExecuteAsync(
+                    "UPDATE RefreshTokens SET revoked_at = NOW() WHERE token_hash = @Hash AND revoked_at IS NULL;",
+                    new { Hash = HashRefreshToken(rawRefresh) });
+            }
+
+            ctx.Response.Cookies.Delete("gm_refresh", new CookieOptions
+            {
+                Path = "/api/auth",
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Secure = !env.IsDevelopment()
+            });
+
+            return Results.Ok(new { message = "Đã đăng xuất thành công" });
+        });
 
         app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnection db) =>
         {
@@ -233,8 +342,8 @@ public static class AuthEndpoints
             if (!InputValidator.IsValidLength(req.Email, 3, 255) || !req.Email.Contains('@'))
                 return Results.BadRequest(new { message = "Email không hợp lệ" });
 
-            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 4 || req.Password.Length > 128)
-                return Results.BadRequest(new { message = "Mật khẩu không hợp lệ" });
+            if (!InputValidator.IsValidPassword(req.Password))
+                return Results.BadRequest(new { message = "Mật khẩu phải từ 8 đến 128 ký tự, gồm cả chữ và số" });
 
             if (!InputValidator.IsValidLength(req.FullName, 2, 120))
                 return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
@@ -269,6 +378,9 @@ public static class AuthEndpoints
 
             if (req.FullName != null && !InputValidator.IsValidLength(req.FullName, 2, 120))
                 return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
+
+            if (!string.IsNullOrWhiteSpace(req.Password) && !InputValidator.IsValidPassword(req.Password))
+                return Results.BadRequest(new { message = "Mật khẩu mới phải từ 8 đến 128 ký tự, gồm cả chữ và số" });
 
             var target = await db.QuerySingleOrDefaultAsync<dynamic>(
                 "SELECT id, email, role FROM Users WHERE id = @Id",
@@ -316,6 +428,13 @@ public static class AuthEndpoints
                     updates.Add("updated_at = NOW()");
                     var sql = $"UPDATE Users SET {string.Join(", ", updates)} WHERE id = @Id;";
                     await db.ExecuteAsync(sql, parameters);
+
+                    if (!string.IsNullOrWhiteSpace(newRole) || !string.IsNullOrWhiteSpace(newHash))
+                    {
+                        await db.ExecuteAsync(
+                            "UPDATE RefreshTokens SET revoked_at = NOW() WHERE user_id = @Id AND revoked_at IS NULL;",
+                            new { Id = id });
+                    }
                 }
 
                 return Results.Ok(new { message = "Cập nhật thông tin tài khoản thành công" });
@@ -375,12 +494,16 @@ public static class AuthEndpoints
 
     public static string GenerateToken(UserDto user, JwtSettings jwtSettings)
     {
+        var jti = Guid.NewGuid().ToString("N");
+        var iat = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.FullName),
-            new Claim(ClaimTypes.Role, user.Role)
+            new Claim(ClaimTypes.Role, user.Role),
+            new Claim(JwtRegisteredClaimNames.Jti, jti),
+            new Claim(JwtRegisteredClaimNames.Iat, iat, ClaimValueTypes.Integer64)
         };
 
         var creds = new SigningCredentials(jwtSettings.SigningKey, SecurityAlgorithms.HmacSha256);
@@ -389,10 +512,46 @@ public static class AuthEndpoints
             issuer: jwtSettings.Issuer,
             audience: jwtSettings.Audience,
             claims: claims,
-            expires: DateTime.UtcNow.AddDays(7),
+            expires: DateTime.UtcNow.AddMinutes(jwtSettings.AccessTokenMinutes),
             signingCredentials: creds
         );
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static string CreateRefreshToken() =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static string HashRefreshToken(string rawToken) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken))).ToLowerInvariant();
+
+    private static async Task<string> IssueRefreshTokenAsync(
+        Guid userId,
+        IDbConnection db,
+        HttpContext ctx,
+        IHostEnvironment env,
+        IDbTransaction? tx = null)
+    {
+        var raw = CreateRefreshToken();
+        var hash = HashRefreshToken(raw);
+        var expiresAt = DateTime.UtcNow.AddDays(7);
+
+        await db.ExecuteAsync(@"
+            INSERT INTO RefreshTokens (user_id, token_hash, expires_at)
+            VALUES (@UserId, @Hash, @ExpiresAt);",
+            new { UserId = userId, Hash = hash, ExpiresAt = expiresAt },
+            transaction: tx);
+
+        ctx.Response.Cookies.Append("gm_refresh", raw, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = !env.IsDevelopment(),
+            Path = "/api/auth",
+            Expires = expiresAt
+        });
+
+        return raw;
     }
 }

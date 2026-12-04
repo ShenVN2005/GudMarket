@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./Backend/Database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -16,12 +16,13 @@ services:
   pgadmin:
     image: dpage/pgadmin4:8
     container_name: gudmarket_pgadmin
+    profiles: ["dev"]
     restart: always
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - postgres
 
@@ -38,6 +39,7 @@ services:
   redis-insight:
     image: redis/redisinsight:latest
     container_name: gudmarket_redis_insight
+    profiles: ["dev"]
     restart: always
     ports:
       - "127.0.0.1:5540:5540"

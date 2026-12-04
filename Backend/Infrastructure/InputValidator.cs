@@ -20,6 +20,20 @@ public static partial class InputValidator
         "like_new", "good", "fair"
     };
 
+    public static bool IsValidPassword(string? password)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length < 8 || password.Length > 128)
+            return false;
+        var hasLetter = false;
+        var hasDigit = false;
+        foreach (var ch in password)
+        {
+            if (char.IsLetter(ch)) hasLetter = true;
+            else if (char.IsDigit(ch)) hasDigit = true;
+        }
+        return hasLetter && hasDigit;
+    }
+
     public static bool IsValidLength(string? value, int min, int max)
     {
         if (value == null) return min == 0;
@@ -94,8 +108,10 @@ public static partial class InputValidator
             throw new Exception("Self-check failed: condition whitelist failed.");
         if (99999999999999999L <= MaxPrice)
             throw new Exception("Self-check failed: overflow price check failed.");
+        if (IsValidPassword("123456") || IsValidPassword("abcdefgh") || IsValidPassword("12345678") || !IsValidPassword("Password1"))
+            throw new Exception("Self-check failed: password policy check failed.");
 
-        Console.WriteLine("InputValidator self-check passed (8/8 assertions).");
+        Console.WriteLine("InputValidator self-check passed (9/9 assertions).");
         return 0;
     }
 

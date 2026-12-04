@@ -14,7 +14,7 @@ import { ProductDetailView } from './pages/ProductDetailView';
 import { CheckoutView } from './pages/CheckoutView';
 import { useFeedback } from './components/ui/feedback-context';
 import { SiteFooter } from './components/SiteFooter';
-import { apiClient, setAuthToken, getAuthToken } from './api/client';
+import { apiClient, setAuthToken, setRefreshToken, getAuthToken } from './api/client';
 import { buildProductPath, extractIdFromSlug } from './utils/url';
 import {
   type ViewMode,
@@ -166,6 +166,7 @@ export function App() {
       if (mine) setMyListings(mine);
     } catch {
       setAuthToken(null);
+      setRefreshToken(null);
       setCurrentUser(null);
       currentUserRef.current = null;
       setMyListings([]);
@@ -409,7 +410,9 @@ export function App() {
     }, 'Không thể thay đổi trạng thái');
 
   const handleLogout = () => {
+    apiClient.logout().catch(() => {});
     setAuthToken(null);
+    setRefreshToken(null);
     setCurrentUser(null);
     currentUserRef.current = null;
     setMyListings([]);

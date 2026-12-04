@@ -20,6 +20,16 @@ ALTER TABLE Users ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DE
 ALTER TABLE Users ADD COLUMN IF NOT EXISTS lockout_until TIMESTAMPTZ NULL;
 ALTER TABLE Users ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMPTZ NULL;
 
+CREATE TABLE IF NOT EXISTS RefreshTokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON RefreshTokens(user_id) WHERE revoked_at IS NULL;
+
 -- 2. PRODUCTS (Tin đăng đồ cũ C2C)
 CREATE TABLE IF NOT EXISTS Products (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -58,6 +58,18 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required. Configure ConnectionStrings__DefaultConnection or Backend/appsettings.Local.json.");
 
+if (!builder.Environment.IsDevelopment()
+    && !builder.Configuration.GetValue<bool>("Database:AllowInsecureLocalConnection"))
+{
+    var csb = new NpgsqlConnectionStringBuilder(connectionString);
+    if (!connectionString.Contains("SSL Mode", StringComparison.OrdinalIgnoreCase)
+        && !connectionString.Contains("SslMode", StringComparison.OrdinalIgnoreCase))
+    {
+        csb.SslMode = SslMode.Require;
+        connectionString = csb.ConnectionString;
+    }
+}
+
 var dataSource = new NpgsqlDataSourceBuilder(connectionString).Build();
 builder.Services.AddSingleton(dataSource);
 builder.Services.AddScoped<IDbConnection>(_ => dataSource.CreateConnection());
@@ -96,7 +108,8 @@ if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret.Length < 32)
 
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "GudMarket";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "GudMarketApp";
-var jwtSettings = new JwtSettings(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)), jwtIssuer, jwtAudience);
+var accessTokenMinutes = Math.Clamp(builder.Configuration.GetValue<int?>("Jwt:AccessTokenMinutes") ?? 15, 5, 60);
+var jwtSettings = new JwtSettings(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)), jwtIssuer, jwtAudience, accessTokenMinutes);
 builder.Services.AddSingleton(jwtSettings);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -108,6 +121,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
             ValidIssuer = jwtSettings.Issuer,
             ValidAudience = jwtSettings.Audience,
             IssuerSigningKey = jwtSettings.SigningKey

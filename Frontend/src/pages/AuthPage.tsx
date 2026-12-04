@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { User } from '../api/types';
-import { apiClient, setAuthToken } from '../api/client';
+import { apiClient, setAuthToken, setRefreshToken } from '../api/client';
 
 interface AuthPageProps {
   mode: 'LOGIN' | 'REGISTER';
@@ -37,8 +37,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       setError('Vui lòng nhập họ và tên');
       return;
     }
-    if (password.length < 6) {
-      setError('Mật khẩu cần tối thiểu 6 ký tự');
+    if (mode === 'REGISTER' && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+      setError('Mật khẩu cần tối thiểu 8 ký tự, gồm cả chữ và số');
       return;
     }
 
@@ -49,6 +49,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           ? await apiClient.login(email, password)
           : await apiClient.register(fullName.trim(), email, password);
       setAuthToken(res.token);
+      setRefreshToken(res.refreshToken ?? null);
       onSuccess(res.user, safeRedirect);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Xác thực thất bại');
@@ -135,7 +136,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Tối thiểu 6 ký tự"
+            placeholder={mode === 'REGISTER' ? 'Tối thiểu 8 ký tự (chữ và số)' : 'Nhập mật khẩu'}
             className="w-full h-10 bg-zinc-50 border border-zinc-200 rounded-xl px-3 text-sm focus:bg-white focus:border-zinc-900 focus:outline-none"
           />
         </div>

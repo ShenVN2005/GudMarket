@@ -10,7 +10,9 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api';
 const TOKEN_KEY = 'gudmarket_token';
+const REFRESH_TOKEN_KEY = 'gudmarket_refresh_token';
 
+// shortcut: SPA stores short-lived 15m access token in sessionStorage alongside refresh token rotation; move access token to HttpOnly cookie + CSRF behind same-site HTTPS proxy
 export function getAuthToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
 }
@@ -24,7 +26,58 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export function getRefreshToken(): string | null {
+  return sessionStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+export function setRefreshToken(token: string | null): void {
+  if (token) {
+    sessionStorage.setItem(REFRESH_TOKEN_KEY, token);
+  } else {
+    sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return false;
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        setAuthToken(null);
+        setRefreshToken(null);
+        return false;
+      }
+      const data = (await res.json()) as { token?: string; refreshToken?: string };
+      if (!data?.token) {
+        setAuthToken(null);
+        setRefreshToken(null);
+        return false;
+      }
+      setAuthToken(data.token);
+      if (data.refreshToken) setRefreshToken(data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+async function request<T>(path: string, options: RequestInit = {}, canRetry = true): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(options.headers);
 
@@ -37,8 +90,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
+
+  if (
+    response.status === 401 &&
+    canRetry &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/register') &&
+    !path.startsWith('/auth/refresh') &&
+    !path.startsWith('/auth/logout') &&
+    (await tryRefreshSession())
+  ) {
+    return request<T>(path, options, false);
+  }
 
   if (!response.ok) {
     let message = '';
@@ -62,16 +128,23 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const apiClient = {
   // 1. Auth & User Profile
   login(email: string, password: string) {
-    return request<{ token: string; user: User }>('/auth/login', {
+    return request<{ token: string; refreshToken?: string; expiresInSeconds?: number; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
   },
 
   register(fullName: string, email: string, password: string) {
-    return request<{ token: string; user: User }>('/auth/register', {
+    return request<{ token: string; refreshToken?: string; expiresInSeconds?: number; user: User }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ fullName, email, password }),
+    });
+  },
+
+  logout() {
+    return request<{ message: string }>('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: getRefreshToken() }),
     });
   },
 

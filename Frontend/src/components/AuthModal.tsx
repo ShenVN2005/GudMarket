@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { User } from '../api/types';
-import { apiClient, setAuthToken } from '../api/client';
+import { apiClient, setAuthToken, setRefreshToken } from '../api/client';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -30,8 +30,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       setError('Vui lòng nhập họ và tên');
       return;
     }
-    if (password.length < 6) {
-      setError('Mật khẩu cần tối thiểu 6 ký tự');
+    if (mode === 'REGISTER' && (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))) {
+      setError('Mật khẩu cần tối thiểu 8 ký tự, gồm cả chữ và số');
       return;
     }
 
@@ -46,6 +46,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           res = await apiClient.register(fullName, email, password);
         }
         setAuthToken(res.token);
+        setRefreshToken(res.refreshToken ?? null);
         onSuccess(res.user);
         onClose();
       } catch (err: unknown) {
