@@ -45,9 +45,9 @@ public static class DisputeEndpoints
             return Results.Ok(new { url = fullUrl, relativeUrl });
         };
 
-        app.MapPost("/api/uploads", handleUpload).DisableAntiforgery().WithTags("Uploads");
-        app.MapPost("/api/uploads/evidence", handleUpload).DisableAntiforgery().WithTags("Uploads");
-        app.MapPost("/api/uploads/products", handleUpload).DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/evidence", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/products", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
 
         var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
 
@@ -115,9 +115,23 @@ public static class DisputeEndpoints
         orderGroup.MapPost("/{id:guid}/return-ship", handleReturnShip).RequireAuthorization();
         orderGroup.MapPost("/{id:guid}/return-shipping", handleReturnShip).RequireAuthorization();
 
-        // 4. Return Package Delivered to Seller (Carrier callback or system update)
-        orderGroup.MapPost("/{id:guid}/return-delivered", async (Guid id, IDbConnection db) =>
+        // 4. Return Package Delivered to Seller (Admin or Seller only)
+        orderGroup.MapPost("/{id:guid}/return-delivered", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
+                return Results.Unauthorized();
+
+            var order = await db.QuerySingleOrDefaultAsync<dynamic>(
+                "SELECT id, seller_id, status FROM Orders WHERE id = @Id;",
+                new { Id = id }
+            );
+            if (order == null)
+                return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
+
+            if (!user.IsInRole("ADMIN") && (Guid)order.seller_id != callerId)
+                return Results.Forbid();
+
             var rows = await db.ExecuteAsync(@"
                 UPDATE Orders
                 SET status = 'RETURN_DELIVERED',
@@ -131,7 +145,7 @@ public static class DisputeEndpoints
                 return Results.BadRequest(new { message = "Đơn không ở trạng thái đang trả hàng" });
 
             return Results.Ok(new { message = "Hàng trả đã đến người bán. Người bán có 48 giờ kiểm tra kiện hàng." });
-        });
+        }).RequireAuthorization();
 
         // 5. Seller Confirms Return Received & Item OK -> 100% Refund Buyer
         orderGroup.MapPost("/{id:guid}/return-confirm", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>

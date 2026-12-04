@@ -323,7 +323,8 @@ public static class OrderEndpoints
             IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
-            Guid? currentUserId = Guid.TryParse(userIdStr, out var parsedId) ? parsedId : null;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var currentUserId))
+                return Results.Unauthorized();
 
             var order = await db.QuerySingleOrDefaultAsync<dynamic>(
                 "SELECT id, buyer_id, seller_id, status FROM Orders WHERE id = @Id",
@@ -333,10 +334,14 @@ public static class OrderEndpoints
             if (order == null)
                 return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
 
+            var isBuyer = (Guid)order.buyer_id == currentUserId;
+            var isSeller = (Guid)order.seller_id == currentUserId;
+            var isAdmin = user.IsInRole("ADMIN");
+            if (!isBuyer && !isSeller && !isAdmin)
+                return Results.Forbid();
+
             if ((string)order.status != "SHIPPING")
                 return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái đang giao" });
-
-            var isSeller = currentUserId.HasValue && (Guid)order.seller_id == currentUserId.Value;
 
             // Seller MUST provide POD evidence URLs
             if (isSeller && (req?.EvidenceUrls == null || req.EvidenceUrls.Count == 0))

@@ -45,6 +45,7 @@ public static class ProductEndpoints
             string? status,
             string? category,
             string? location,
+            ClaimsPrincipal user,
             IDbConnection db) =>
         {
             var sql = @"
@@ -72,7 +73,9 @@ public static class ProductEndpoints
 
             var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
             var locationPattern = string.IsNullOrWhiteSpace(location) || location == "all" ? null : $"%{location.Trim()}%";
-            var filterStatus = string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status;
+            var filterStatus = user.IsInRole("ADMIN")
+                ? (string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status)
+                : "AVAILABLE";
 
             var rows = await db.QueryAsync<dynamic>(sql, new
             {
@@ -84,29 +87,44 @@ public static class ProductEndpoints
                 LocationPattern = locationPattern
             });
 
-            var result = rows.Select(r => new ProductDto(
-                (Guid)r.id,
-                (Guid)r.sellerid,
-                (string)r.sellername,
-                (string)r.sellerlocation,
-                (string)r.title,
-                (string)r.description,
-                (long)r.price,
-                string.IsNullOrEmpty((string)r.imageurlsjson)
-                    ? Array.Empty<string>()
-                    : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
-                (string)r.status,
-                (DateTime)r.createdat,
-                (DateTime)r.updatedat,
-                r.category != null ? (string)r.category : "tech",
-                r.condition != null ? (string)r.condition : "good"
-            ));
-
+            var result = rows.Select(MapProductDto);
             return Results.Ok(result);
         });
 
+        // 1b. Get current user's own listings (all statuses)
+        group.MapGet("/mine", async (ClaimsPrincipal user, IDbConnection db) =>
+        {
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
+                return Results.Unauthorized();
+
+            var sql = @"
+                SELECT
+                    p.id,
+                    p.seller_id AS SellerId,
+                    u.full_name AS SellerName,
+                    p.location AS SellerLocation,
+                    p.title,
+                    p.description,
+                    p.price,
+                    p.image_urls::text AS ImageUrlsJson,
+                    p.status,
+                    p.created_at AS CreatedAt,
+                    p.updated_at AS UpdatedAt,
+                    COALESCE(p.category, 'tech') AS Category,
+                    COALESCE(p.condition, 'good') AS Condition
+                FROM Products p
+                JOIN Users u ON p.seller_id = u.id
+                WHERE p.seller_id = @CallerId
+                ORDER BY p.created_at DESC";
+
+            var rows = await db.QueryAsync<dynamic>(sql, new { CallerId = callerId });
+            return Results.Ok(rows.Select(MapProductDto));
+        })
+        .RequireAuthorization();
+
         // 2. Get single product by id
-        group.MapGet("/{id:guid}", async (Guid id, IDbConnection db) =>
+        group.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
             var sql = @"
                 SELECT
@@ -130,23 +148,14 @@ public static class ProductEndpoints
             var r = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new { Id = id });
             if (r == null) return Results.NotFound(new { message = "Không tìm thấy sản phẩm" });
 
-            var product = new ProductDto(
-                (Guid)r.id,
-                (Guid)r.sellerid,
-                (string)r.sellername,
-                (string)r.sellerlocation,
-                (string)r.title,
-                (string)r.description,
-                (long)r.price,
-                string.IsNullOrEmpty((string)r.imageurlsjson)
-                    ? Array.Empty<string>()
-                    : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
-                (string)r.status,
-                (DateTime)r.createdat,
-                (DateTime)r.updatedat,
-                r.category != null ? (string)r.category : "tech",
-                r.condition != null ? (string)r.condition : "good"
-            );
+            var product = MapProductDto(r);
+            if (product.Status != "AVAILABLE")
+            {
+                var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+                var isOwner = Guid.TryParse(userIdStr, out var callerId) && callerId == product.SellerId;
+                if (!user.IsInRole("ADMIN") && !isOwner)
+                    return Results.NotFound(new { message = "Không tìm thấy sản phẩm" });
+            }
 
             return Results.Ok(product);
         });
@@ -242,11 +251,11 @@ public static class ProductEndpoints
             var currentStatus = (string)existing.status;
             var newStatus = req.Status.ToUpperInvariant();
 
-            // Seller controls: can toggle between AVAILABLE and HIDDEN
+            // Seller controls: can toggle only between AVAILABLE and HIDDEN
             if (role != "ADMIN" && callerId == sellerId)
             {
-                if (currentStatus == "RESERVED" || currentStatus == "SOLD")
-                    return Results.BadRequest(new { message = "Không thể đổi trạng thái khi sản phẩm đang có giao dịch hoặc đã bán" });
+                if (currentStatus != "AVAILABLE" && currentStatus != "HIDDEN")
+                    return Results.BadRequest(new { message = "Chỉ có thể đổi trạng thái khi tin đang bán hoặc đang ẩn" });
 
                 if (newStatus != "AVAILABLE" && newStatus != "HIDDEN")
                     return Results.BadRequest(new { message = "Người bán chỉ có thể chuyển đổi giữa Đang bán và Đang ẩn" });
@@ -272,5 +281,23 @@ public static class ProductEndpoints
         })
         .RequireAuthorization();
     }
+
+    private static ProductDto MapProductDto(dynamic r) => new(
+        (Guid)r.id,
+        (Guid)r.sellerid,
+        (string)r.sellername,
+        (string)r.sellerlocation,
+        (string)r.title,
+        (string)r.description,
+        (long)r.price,
+        string.IsNullOrEmpty((string)r.imageurlsjson)
+            ? Array.Empty<string>()
+            : JsonSerializer.Deserialize<string[]>((string)r.imageurlsjson) ?? Array.Empty<string>(),
+        (string)r.status,
+        (DateTime)r.createdat,
+        (DateTime)r.updatedat,
+        r.category != null ? (string)r.category : "tech",
+        r.condition != null ? (string)r.condition : "good"
+    );
 }
 

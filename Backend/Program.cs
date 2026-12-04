@@ -277,7 +277,7 @@ app.MapProductEndpoints();
 app.MapOrderEndpoints();
 app.MapPayOsEndpoints();
 app.MapDisputeEndpoints();
-app.MapWithdrawalEndpoints();
+app.MapWithdrawalEndpoints(app.Environment.IsDevelopment());
 
 app.MapControllers();
 

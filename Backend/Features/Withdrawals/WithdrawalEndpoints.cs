@@ -9,7 +9,7 @@ public record ProcessWithdrawalRequest(string Status, string? Note);
 
 public static class WithdrawalEndpoints
 {
-    public static void MapWithdrawalEndpoints(this IEndpointRouteBuilder app)
+    public static void MapWithdrawalEndpoints(this IEndpointRouteBuilder app, bool isDevelopment)
     {
         var group = app.MapGroup("/api/withdrawals").WithTags("Withdrawals");
 
@@ -248,12 +248,18 @@ public static class WithdrawalEndpoints
             });
         }).RequireAuthorization().WithTags("Admin");
 
-        // 5. Simulator Endpoints for Committee Defense & Instant Testing
-        var simGroup = app.MapGroup("/api/simulator").WithTags("Simulator");
+        // 5. Simulator Endpoints (Development + ADMIN only)
+        if (!isDevelopment)
+            return;
+
+        var simGroup = app.MapGroup("/api/simulator").WithTags("Simulator").RequireAuthorization();
 
         // Fast forward order deadline
-        simGroup.MapPost("/orders/{id:guid}/advance-time", async (Guid id, IDbConnection db) =>
+        simGroup.MapPost("/orders/{id:guid}/advance-time", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
+            if (!user.IsInRole("ADMIN"))
+                return Results.Forbid();
+
             var rows = await db.ExecuteAsync(@"
                 UPDATE Orders
                 SET deadline_at = NOW() - INTERVAL '1 second',
@@ -269,8 +275,11 @@ public static class WithdrawalEndpoints
         });
 
         // Simulate courier delivery update: SHIPPING -> DELIVERED
-        simGroup.MapPost("/orders/{id:guid}/shipping-to-delivered", async (Guid id, IDbConnection db) =>
+        simGroup.MapPost("/orders/{id:guid}/shipping-to-delivered", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
         {
+            if (!user.IsInRole("ADMIN"))
+                return Results.Forbid();
+
             var rows = await db.ExecuteAsync(@"
                 UPDATE Orders
                 SET status = 'DELIVERED',

@@ -37,6 +37,8 @@ export function App() {
   const [checkoutOrderId, setCheckoutOrderId] = useState<string | undefined>(() => parseLocation().orderId);
   const [redirectParam, setRedirectParam] = useState<string | undefined>(() => parseLocation().redirect);
   const [products, setProducts] = useState<Product[]>([]);
+  const [myListings, setMyListings] = useState<Product[]>([]);
+  const [adminProducts, setAdminProducts] = useState<Product[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
   const [orders, setOrders] = useState<Order[]>([]);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
@@ -136,16 +138,24 @@ export function App() {
       return;
     }
     try {
-      const [me, userOrders, wds] = await Promise.all([
+      const [me, userOrders, wds, mine] = await Promise.all([
         apiClient.getMe(),
         apiClient.getOrders(),
         apiClient.getWithdrawals(),
+        apiClient.getMyProducts(),
       ]);
 
       if (me?.user) {
         setCurrentUser(me.user);
         currentUserRef.current = me.user;
         setWalletTransactions(me.transactions || []);
+        if (me.user.role === 'ADMIN') {
+          apiClient.getProducts({ status: 'all' }).then((allProds) => {
+            if (allProds) setAdminProducts(allProds);
+          }).catch(() => {});
+        } else {
+          setAdminProducts([]);
+        }
         const parsed = parseLocation();
         if (parsed.view === 'ADMIN' && me.user.role !== 'ADMIN') {
           navigateTo('/', true, me.user);
@@ -153,10 +163,13 @@ export function App() {
       }
       if (userOrders) setOrders(userOrders);
       if (wds) setWithdrawRequests(wds);
+      if (mine) setMyListings(mine);
     } catch {
       setAuthToken(null);
       setCurrentUser(null);
       currentUserRef.current = null;
+      setMyListings([]);
+      setAdminProducts([]);
       const parsed = parseLocation();
       if (PROTECTED_VIEWS.includes(parsed.view)) {
         navigateTo(
@@ -175,7 +188,7 @@ export function App() {
 
     const refreshTabSession = () => {
       apiClient
-        .getProducts({ status: 'all' })
+        .getProducts({ status: 'AVAILABLE' })
         .then((liveProds) => {
           if (isMounted && liveProds) setProducts(liveProds);
         })
@@ -189,6 +202,8 @@ export function App() {
       } else {
         setCurrentUser(null);
         currentUserRef.current = null;
+        setMyListings([]);
+        setAdminProducts([]);
         setIsAuthLoading(false);
         const parsed = parseLocation();
         if (PROTECTED_VIEWS.includes(parsed.view)) {
@@ -329,13 +344,23 @@ export function App() {
   const handleAdminApproveProduct = (productId: string) =>
     runAction(async () => {
       await apiClient.updateProductStatus(productId, 'AVAILABLE');
-      setProducts(await apiClient.getProducts({ status: 'all' }));
+      const [allProds, publicProds] = await Promise.all([
+        apiClient.getProducts({ status: 'all' }),
+        apiClient.getProducts({ status: 'AVAILABLE' }),
+      ]);
+      setAdminProducts(allProds);
+      setProducts(publicProds);
     }, 'Không thể duyệt sản phẩm');
 
   const handleAdminRejectProduct = (productId: string) =>
     runAction(async () => {
       await apiClient.updateProductStatus(productId, 'REJECTED');
-      setProducts(await apiClient.getProducts({ status: 'all' }));
+      const [allProds, publicProds] = await Promise.all([
+        apiClient.getProducts({ status: 'all' }),
+        apiClient.getProducts({ status: 'AVAILABLE' }),
+      ]);
+      setAdminProducts(allProds);
+      setProducts(publicProds);
     }, 'Không thể từ chối sản phẩm');
 
   const handleAdminResolveDispute = (orderId: string, decision: 'REFUND_BUYER' | 'PAY_SELLER' | 'REQUIRE_RETURN', note: string) =>
@@ -367,19 +392,28 @@ export function App() {
   }) =>
     runAction(async () => {
       const created = await apiClient.createProduct(data);
-      setProducts((prev) => [created, ...prev]);
+      setMyListings((prev) => [created, ...prev]);
+      if (created.status === 'AVAILABLE') {
+        setProducts((prev) => [created, ...prev]);
+      }
+      if (currentUser?.role === 'ADMIN') {
+        setAdminProducts((prev) => [created, ...prev]);
+      }
     }, 'Đăng bán thất bại', 'Đăng bán thành công! Món đồ của bạn đã hiển thị trên GudMarket.');
 
   const handleToggleListingStatus = (productId: string, newStatus: ProductStatus) =>
     runAction(async () => {
       await apiClient.updateProductStatus(productId, newStatus);
-      setProducts((prev) => prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item)));
+      setMyListings((prev) => prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item)));
+      setProducts(await apiClient.getProducts({ status: 'AVAILABLE' }));
     }, 'Không thể thay đổi trạng thái');
 
   const handleLogout = () => {
     setAuthToken(null);
     setCurrentUser(null);
     currentUserRef.current = null;
+    setMyListings([]);
+    setAdminProducts([]);
     setOrders([]);
     setWalletTransactions([]);
     setWithdrawRequests([]);
@@ -547,7 +581,7 @@ export function App() {
           />
         ) : currentView === 'MY_LISTINGS' ? (
           <MyListingsView
-            listings={products.filter((p) => p.sellerId === currentUser?.id || p.sellerName === currentUser?.fullName)}
+            listings={myListings}
             onOpenCreateModal={() => setIsCreateListingOpen(true)}
             onToggleListingStatus={handleToggleListingStatus}
           />
@@ -576,7 +610,7 @@ export function App() {
           />
         ) : currentView === 'ADMIN' ? (
           <AdminDashboardView
-            products={products}
+            products={adminProducts}
             orders={orders}
             withdrawRequests={withdrawRequests}
             onApproveProduct={handleAdminApproveProduct}
