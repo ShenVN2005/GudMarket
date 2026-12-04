@@ -7,6 +7,7 @@ using Backend.Infrastructure;
 using Dapper;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using StackExchange.Redis;
 
 namespace Backend.Features.Auth;
 
@@ -97,18 +98,8 @@ public static class AuthEndpoints
             if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
                 return Results.BadRequest(new { message = "Email và mật khẩu không được để trống" });
 
-            var userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
-                @"SELECT id, email, password_hash, full_name, role, balance, locked_balance,
-                         failed_login_attempts, lockout_until, created_at, updated_at
-                  FROM Users WHERE email = @Email",
-                new { Email = req.Email.Trim().ToLower() }
-            );
-
-            if (userRecord == null)
-                return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
-
-            var userId = (Guid)userRecord.id;
-            var remainingLockSeconds = lockout.GetRemainingLockoutSeconds(userRecord.lockout_until != null ? (DateTime?)userRecord.lockout_until : null);
+            var normalizedEmail = req.Email.Trim().ToLower();
+            var remainingLockSeconds = await lockout.CheckLockoutAsync(normalizedEmail, db);
             if (remainingLockSeconds > 0)
             {
                 ctx.Response.Headers.RetryAfter = remainingLockSeconds.ToString();
@@ -119,12 +110,19 @@ public static class AuthEndpoints
                 }, statusCode: StatusCodes.Status429TooManyRequests);
             }
 
-            string passwordHash = (string)userRecord.password_hash;
-            var isPasswordValid = BCrypt.Net.BCrypt.Verify(req.Password, passwordHash);
+            var userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
+                @"SELECT id, email, password_hash, full_name, role, balance, locked_balance,
+                         failed_login_attempts, lockout_until, created_at, updated_at
+                  FROM Users WHERE email = @Email",
+                new { Email = normalizedEmail }
+            );
+
+            Guid? userIdOpt = userRecord != null ? (Guid)userRecord!.id : null;
+            var isPasswordValid = userRecord != null && BCrypt.Net.BCrypt.Verify(req.Password, (string)userRecord!.password_hash);
 
             if (!isPasswordValid)
             {
-                var (_, lockoutSeconds) = await lockout.RecordFailureAsync(userId, db);
+                var (_, lockoutSeconds) = await lockout.RecordFailureAsync(normalizedEmail, userIdOpt, db);
                 if (lockoutSeconds > 0)
                 {
                     ctx.Response.Headers.RetryAfter = lockoutSeconds.ToString();
@@ -138,17 +136,18 @@ public static class AuthEndpoints
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
             }
 
-            await lockout.ResetAsync(userId, db);
+            var userId = userIdOpt!.Value;
+            await lockout.ResetAsync(normalizedEmail, userId, db);
 
             var user = new UserDto(
                 userId,
-                (string)userRecord.email,
-                (string)userRecord.full_name,
-                (string)userRecord.role,
-                (long)userRecord.balance,
-                (long)userRecord.locked_balance,
-                (DateTime)userRecord.created_at,
-                (DateTime)userRecord.updated_at
+                (string)userRecord!.email,
+                (string)userRecord!.full_name,
+                (string)userRecord!.role,
+                (long)userRecord!.balance,
+                (long)userRecord!.locked_balance,
+                (DateTime)userRecord!.created_at,
+                (DateTime)userRecord!.updated_at
             );
 
             var token = GenerateToken(user, jwtSettings);
@@ -230,7 +229,7 @@ public static class AuthEndpoints
             });
         }).RequireRateLimiting("auth");
 
-        group.MapPost("/logout", async (RefreshRequest? req, HttpContext ctx, IDbConnection db, IHostEnvironment env) =>
+        group.MapPost("/logout", async (RefreshRequest? req, ClaimsPrincipal user, HttpContext ctx, IDbConnection db, IHostEnvironment env, IServiceProvider services) =>
         {
             var rawRefresh = !string.IsNullOrWhiteSpace(req?.RefreshToken)
                 ? req.RefreshToken.Trim()
@@ -241,6 +240,19 @@ public static class AuthEndpoints
                 await db.ExecuteAsync(
                     "UPDATE RefreshTokens SET revoked_at = NOW() WHERE token_hash = @Hash AND revoked_at IS NULL;",
                     new { Hash = HashRefreshToken(rawRefresh) });
+            }
+
+            var jti = user.FindFirstValue(JwtRegisteredClaimNames.Jti);
+            var redis = services.GetService<IConnectionMultiplexer>();
+            if (!string.IsNullOrWhiteSpace(jti) && redis is { IsConnected: true })
+            {
+                var expRaw = user.FindFirstValue(JwtRegisteredClaimNames.Exp);
+                var ttlSeconds = 900L;
+                if (long.TryParse(expRaw, out var expUnix))
+                {
+                    ttlSeconds = Math.Max(1, expUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                }
+                await redis.GetDatabase().StringSetAsync($"jwt:revoked:{jti}", "1", TimeSpan.FromSeconds(ttlSeconds));
             }
 
             ctx.Response.Cookies.Delete("gm_refresh", new CookieOptions
@@ -408,7 +420,7 @@ public static class AuthEndpoints
         });
 
         // 3. Update User (Role, FullName, Password)
-        adminGroup.MapPatch("/{id:guid}", async (Guid id, AdminUpdateUserRequest req, ClaimsPrincipal user, IDbConnection db, ILoggerFactory loggerFactory) =>
+        adminGroup.MapPatch("/{id:guid}", async (Guid id, AdminUpdateUserRequest req, ClaimsPrincipal user, IDbConnection db, JwtSettings jwtSettings, LoginLockoutService lockout, IServiceProvider services, ILoggerFactory loggerFactory) =>
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
 
@@ -470,6 +482,21 @@ public static class AuthEndpoints
                         await db.ExecuteAsync(
                             "UPDATE RefreshTokens SET revoked_at = NOW() WHERE user_id = @Id AND revoked_at IS NULL;",
                             new { Id = id });
+
+                        var redis = services.GetService<IConnectionMultiplexer>();
+                        if (redis is { IsConnected: true })
+                        {
+                            var unixNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+                            await redis.GetDatabase().StringSetAsync(
+                                $"jwt:user_revoked_before:{id}",
+                                unixNow,
+                                TimeSpan.FromMinutes(jwtSettings.AccessTokenMinutes + 1));
+                        }
+                    }
+
+                    if (req.Unlock == true || !string.IsNullOrWhiteSpace(newHash))
+                    {
+                        await lockout.ResetAsync((string)target.email, id, db);
                     }
                 }
 

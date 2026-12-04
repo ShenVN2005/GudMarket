@@ -1,4 +1,5 @@
 using System.Data;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +15,7 @@ using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
@@ -126,11 +128,43 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = jwtSettings.Audience,
             IssuerSigningKey = jwtSettings.SigningKey
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async ctx =>
+            {
+                var redis = ctx.HttpContext.RequestServices.GetService<IConnectionMultiplexer>();
+                if (redis is not { IsConnected: true }) return;
+
+                var rdb = redis.GetDatabase();
+                var jti = ctx.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
+                if (!string.IsNullOrWhiteSpace(jti) && await rdb.KeyExistsAsync($"jwt:revoked:{jti}"))
+                {
+                    ctx.Fail("Token has been revoked.");
+                    return;
+                }
+
+                var sub = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var iatRaw = ctx.Principal?.FindFirstValue(JwtRegisteredClaimNames.Iat);
+                if (!string.IsNullOrWhiteSpace(sub) && long.TryParse(iatRaw, out var iat))
+                {
+                    var revokedBeforeVal = await rdb.StringGetAsync($"jwt:user_revoked_before:{sub}");
+                    if (revokedBeforeVal.TryParse(out long revokedBefore) && iat <= revokedBefore)
+                    {
+                        ctx.Fail("User session has been revoked.");
+                    }
+                }
+            }
+        };
     });
 
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<LoginLockoutService>();
 builder.Services.AddSingleton<MediaStorageService>();
+builder.Services.AddSingleton<ProductCache>(sp => new ProductCache(
+    sp.GetService<IConnectionMultiplexer>(),
+    sp.GetRequiredService<IDistributedCache>(),
+    sp.GetRequiredService<ILogger<ProductCache>>()));
 builder.Services.AddHttpClient("PayOS", client =>
 {
     client.BaseAddress = new Uri("https://api-merchant.payos.vn/");
@@ -139,13 +173,18 @@ builder.Services.AddHttpClient("PayOS", client =>
 builder.Services.AddScoped<PayOsClient>();
 builder.Services.AddHostedService<EscrowCronWorker>();
 
-// 2b. Rate Limiting (.NET 8 built-in)
-// shortcut: in-memory RateLimiter partitions per instance; upgrade to Redis distributed rate limiting in Fix Task 8
+// 2b. Distributed Rate Limiting (Redis primary, in-memory fallback)
 static string GetIpPartitionKey(HttpContext ctx) =>
     ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 static string GetUserOrIpPartitionKey(HttpContext ctx) =>
     ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? GetIpPartitionKey(ctx);
+
+static RateLimitPartition<string> CreateRedisPartition(HttpContext ctx, string key, int permitLimit, int windowSeconds)
+{
+    var redis = ctx.RequestServices.GetService<IConnectionMultiplexer>();
+    return RateLimitPartition.Get(key, k => (RateLimiter)new RedisFixedWindowRateLimiter($"rl:{k}", permitLimit, windowSeconds, redis));
+}
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -163,48 +202,16 @@ builder.Services.AddRateLimiter(options =>
     };
 
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            $"global:{GetIpPartitionKey(ctx)}",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 120,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+        CreateRedisPartition(ctx, $"global:{GetIpPartitionKey(ctx)}", 120, 60));
 
     options.AddPolicy("auth", ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            $"auth:{GetIpPartitionKey(ctx)}",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+        CreateRedisPartition(ctx, $"auth:{GetIpPartitionKey(ctx)}", 10, 60));
 
     options.AddPolicy("upload", ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            $"upload:{GetUserOrIpPartitionKey(ctx)}",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 15,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+        CreateRedisPartition(ctx, $"upload:{GetUserOrIpPartitionKey(ctx)}", 15, 60));
 
     options.AddPolicy("write", ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            $"write:{GetUserOrIpPartitionKey(ctx)}",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 20,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
+        CreateRedisPartition(ctx, $"write:{GetUserOrIpPartitionKey(ctx)}", 20, 60));
 });
 
 // 3. CORS Policy for Frontend

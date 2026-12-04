@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using Backend.Features.Orders;
+using Backend.Infrastructure;
 using Dapper;
 using Npgsql;
 
@@ -68,7 +69,8 @@ public static class PayOsEndpoints
         group.MapPost("/webhooks/payos", async (
             JsonElement payload,
             NpgsqlDataSource dataSource,
-            IConfiguration config) =>
+            IConfiguration config,
+            ProductCache productCache) =>
         {
             var checksumKey = config["PayOS:ChecksumKey"];
             if (string.IsNullOrWhiteSpace(checksumKey))
@@ -216,6 +218,7 @@ public static class PayOsEndpoints
             }
 
             await tx.CommitAsync();
+            await productCache.InvalidateAsync(productId);
             return Results.Ok(new { success = true });
         });
 
@@ -224,7 +227,8 @@ public static class PayOsEndpoints
             Guid id,
             ClaimsPrincipal user,
             NpgsqlDataSource dataSource,
-            PayOsClient payOsClient) =>
+            PayOsClient payOsClient,
+            ProductCache productCache) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
@@ -373,6 +377,7 @@ public static class PayOsEndpoints
             );
 
             await tx.CommitAsync();
+            await productCache.InvalidateAsync(productId);
             var updated = await OrderEndpoints.GetOrderDtoAsync(id, conn);
             return Results.Ok(updated);
         };

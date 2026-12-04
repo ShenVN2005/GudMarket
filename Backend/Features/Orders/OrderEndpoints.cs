@@ -55,7 +55,7 @@ public static class OrderEndpoints
         var group = app.MapGroup("/api/orders").WithTags("Orders").RequireAuthorization();
 
         // 1. Create Order with Atomic Product Reservation (max 3 concurrent PENDING_PAYMENT per buyer)
-        group.MapPost("/", async (CreateOrderRequest req, ClaimsPrincipal user, NpgsqlDataSource dataSource) =>
+        group.MapPost("/", async (CreateOrderRequest req, ClaimsPrincipal user, NpgsqlDataSource dataSource, ProductCache productCache) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
@@ -155,6 +155,7 @@ public static class OrderEndpoints
             }
 
             await tx.CommitAsync();
+            await productCache.InvalidateAsync(prodGuid);
 
             return Results.Ok(new
             {
@@ -452,7 +453,7 @@ public static class OrderEndpoints
         });
 
         // 6. Buyer Confirms Item Received & Releases Escrow to Seller (Atomic CTE)
-        var handleConfirmReceived = async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        var handleConfirmReceived = async (Guid id, ClaimsPrincipal user, IDbConnection db, ProductCache productCache) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
@@ -505,6 +506,7 @@ public static class OrderEndpoints
             if (!txId.HasValue)
                 return Results.BadRequest(new { message = "Đơn hàng không ở trạng thái 48h kiểm tra hoặc bạn không phải người mua" });
 
+            await productCache.InvalidateAsync();
             return Results.Ok(new { message = "Giao dịch hoàn tất! Tiền đã được chuyển vào số dư ví của người bán." });
         };
         group.MapPost("/{id:guid}/confirm-received", handleConfirmReceived);

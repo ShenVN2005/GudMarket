@@ -17,6 +17,7 @@ public record CreateProductRequest(
 );
 
 public record UpdateProductStatusRequest(string Status);
+public sealed record PagedProductsResponse(List<ProductDto> Items, int Page, int PageSize, int TotalCount, bool HasMore);
 
 public record ProductDto(
     Guid Id,
@@ -40,7 +41,7 @@ public static class ProductEndpoints
     {
         var group = app.MapGroup("/api/products").WithTags("Products");
 
-        // 1. Get products list with search, status, category & location filters (paginated)
+        // 1. Get products list with search, status, category & location filters (paginated + Redis read-through cache)
         group.MapGet("/", async (
             string? search,
             string? status,
@@ -49,11 +50,30 @@ public static class ProductEndpoints
             int? page,
             int? pageSize,
             ClaimsPrincipal user,
-            IDbConnection db) =>
+            IDbConnection db,
+            ProductCache productCache) =>
         {
             var resolvedPage = Math.Max(1, page ?? 1);
             var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
             var offset = (resolvedPage - 1) * resolvedPageSize;
+
+            var filterStatus = user.IsInRole("ADMIN")
+                ? (string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status)
+                : "AVAILABLE";
+
+            var isPublicCacheable = filterStatus == "AVAILABLE";
+            string? cacheKey = null;
+            if (isPublicCacheable)
+            {
+                var ver = await productCache.GetCatalogVersionAsync();
+                var sKey = search?.Trim().ToLowerInvariant() ?? "";
+                var cKey = category?.Trim().ToLowerInvariant() ?? "all";
+                var lKey = location?.Trim().ToLowerInvariant() ?? "all";
+                cacheKey = $"products:list:v{ver}:p{resolvedPage}:s{resolvedPageSize}:c{cKey}:l{lKey}:q{sKey}";
+                var cached = await productCache.GetAsync<PagedProductsResponse>(cacheKey);
+                if (cached != null)
+                    return Results.Ok(cached);
+            }
 
             var whereClause = @"
                 WHERE (@Status IS NULL OR @Status = 'all' OR p.status = @Status)
@@ -63,9 +83,6 @@ public static class ProductEndpoints
 
             var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
             var locationPattern = string.IsNullOrWhiteSpace(location) || location == "all" ? null : $"%{location.Trim()}%";
-            var filterStatus = user.IsInRole("ADMIN")
-                ? (string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status)
-                : "AVAILABLE";
 
             var queryParams = new
             {
@@ -107,15 +124,17 @@ public static class ProductEndpoints
 
             var rows = await db.QueryAsync<dynamic>(sql, queryParams);
             var items = rows.Select(MapProductDto).ToList();
-
-            return Results.Ok(new
-            {
+            var response = new PagedProductsResponse(
                 items,
-                page = resolvedPage,
-                pageSize = resolvedPageSize,
+                resolvedPage,
+                resolvedPageSize,
                 totalCount,
-                hasMore = offset + items.Count < totalCount
-            });
+                offset + items.Count < totalCount);
+
+            if (isPublicCacheable && cacheKey != null)
+                await productCache.SetAsync(cacheKey, response, TimeSpan.FromSeconds(45));
+
+            return Results.Ok(response);
         });
 
         // 1b. Get current user's own listings (all statuses, paginated)
@@ -168,9 +187,13 @@ public static class ProductEndpoints
         })
         .RequireAuthorization();
 
-        // 2. Get single product by id
-        group.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        // 2. Get single product by id (read-through cache for AVAILABLE)
+        group.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db, ProductCache productCache) =>
         {
+            var cached = await productCache.GetAsync<ProductDto>($"product:{id}");
+            if (cached != null && cached.Status == "AVAILABLE")
+                return Results.Ok(cached);
+
             var sql = @"
                 SELECT
                     p.id,
@@ -201,6 +224,10 @@ public static class ProductEndpoints
                 if (!user.IsInRole("ADMIN") && !isOwner)
                     return Results.NotFound(new { message = "Không tìm thấy sản phẩm" });
             }
+            else
+            {
+                await productCache.SetAsync($"product:{id}", product, TimeSpan.FromSeconds(120));
+            }
 
             return Results.Ok(product);
         });
@@ -210,7 +237,8 @@ public static class ProductEndpoints
             CreateProductRequest req,
             ClaimsPrincipal user,
             IDbConnection db,
-            IConfiguration config) =>
+            IConfiguration config,
+            ProductCache productCache) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
@@ -283,6 +311,7 @@ public static class ProductEndpoints
                 condition
             );
 
+            await productCache.InvalidateAsync(productId);
             return Results.Created($"/api/products/{productId}", createdProduct);
         })
         .RequireAuthorization()
@@ -293,7 +322,8 @@ public static class ProductEndpoints
             Guid id,
             UpdateProductStatusRequest req,
             ClaimsPrincipal user,
-            IDbConnection db) =>
+            IDbConnection db,
+            ProductCache productCache) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
@@ -339,6 +369,7 @@ public static class ProductEndpoints
                 new { Status = newStatus, Now = now, Id = id }
             );
 
+            await productCache.InvalidateAsync(id);
             return Results.Ok(new { id, status = newStatus, message = "Cập nhật trạng thái thành công" });
         })
         .RequireAuthorization()

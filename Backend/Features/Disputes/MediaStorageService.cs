@@ -1,6 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Backend.Features.Disputes;
 
 public sealed record StoredMediaResult(string Url, string RelativeUrl);
+public sealed record PresignedUploadResult(string UploadUrl, string PublicUrl, int ExpiresInSeconds);
 
 public sealed class MediaStorageService
 {
@@ -18,6 +22,9 @@ public sealed class MediaStorageService
         _env = env;
         _config = config;
     }
+
+    public static bool IsAllowedExtension(string? ext) =>
+        !string.IsNullOrEmpty(ext) && AllowedExtensions.Contains(ext);
 
     public static bool HasValidMagicBytes(ReadOnlySpan<byte> header, string ext)
     {
@@ -50,7 +57,7 @@ public sealed class MediaStorageService
             return (null, "Kích thước file tối đa 50MB");
 
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (string.IsNullOrEmpty(ext) || !AllowedExtensions.Contains(ext))
+        if (!IsAllowedExtension(ext))
             return (null, "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov, .webm)");
 
         var header = new byte[16];
@@ -63,7 +70,7 @@ public sealed class MediaStorageService
         if (!HasValidMagicBytes(header.AsSpan(0, bytesRead), ext))
             return (null, "Nội dung tệp không khớp với định dạng ảnh/video cho phép");
 
-        // shortcut: local disk upload fallback stays active until ObjectStorage (R2/S3) is integrated in Fix Task 8
+        // shortcut: local disk upload fallback stays active until ObjectStorage ENV vars (R2/S3/MinIO) are configured
         var subfolder = string.Equals(type, "products", StringComparison.OrdinalIgnoreCase) ? "products" : "evidence";
         var uploadsDir = Path.Combine(_env.ContentRootPath, "wwwroot", "uploads", subfolder);
         if (!Directory.Exists(uploadsDir))
@@ -84,6 +91,80 @@ public sealed class MediaStorageService
         return (new StoredMediaResult(url, relativeUrl), null);
     }
 
+    public (PresignedUploadResult? Result, string? Error, int StatusCode) TryCreatePresignedPutUrl(
+        string? fileName,
+        long fileSizeBytes,
+        string? type)
+    {
+        if (fileSizeBytes <= 0 || fileSizeBytes > MaxFileBytes)
+            return (null, "Kích thước file phải từ 1 byte đến 50MB", StatusCodes.Status400BadRequest);
+
+        var ext = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
+        if (!IsAllowedExtension(ext))
+            return (null, "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov, .webm)", StatusCodes.Status400BadRequest);
+
+        var endpoint = _config["ObjectStorage:Endpoint"];
+        var bucket = _config["ObjectStorage:Bucket"];
+        var accessKey = _config["ObjectStorage:AccessKey"];
+        var secretKey = _config["ObjectStorage:SecretKey"];
+        var region = _config["ObjectStorage:Region"] ?? "auto";
+        var publicBase = _config["ObjectStorage:PublicBaseUrl"]?.TrimEnd('/');
+
+        if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(bucket)
+            || string.IsNullOrWhiteSpace(accessKey) || string.IsNullOrWhiteSpace(secretKey))
+        {
+            return (null, "Object Storage (R2/S3) chưa được cấu hình; sử dụng upload cục bộ /api/uploads", StatusCodes.Status501NotImplemented);
+        }
+
+        var subfolder = string.Equals(type, "products", StringComparison.OrdinalIgnoreCase) ? "products" : "evidence";
+        var objectKey = $"{subfolder}/{Guid.NewGuid():N}{ext}";
+        const int expires = 300;
+        var uploadUrl = CreateSigV4PresignedUrl(endpoint, bucket, objectKey, region, accessKey, secretKey, DateTime.UtcNow, expires);
+        var publicUrl = !string.IsNullOrWhiteSpace(publicBase)
+            ? $"{publicBase}/{objectKey}"
+            : $"{endpoint.TrimEnd('/')}/{bucket}/{objectKey}";
+
+        return (new PresignedUploadResult(uploadUrl, publicUrl, expires), null, StatusCodes.Status200OK);
+    }
+
+    public static string CreateSigV4PresignedUrl(
+        string endpoint,
+        string bucket,
+        string objectKey,
+        string region,
+        string accessKey,
+        string secretKey,
+        DateTime utcNow,
+        int expiresSeconds = 300)
+    {
+        var baseUri = new Uri(endpoint.TrimEnd('/'));
+        var dateStamp = utcNow.ToString("yyyyMMdd");
+        var amzDate = utcNow.ToString("yyyyMMddTHHmmssZ");
+        var credentialScope = $"{dateStamp}/{region}/s3/aws4_request";
+        var canonicalUri = $"/{bucket}/{objectKey}";
+
+        var queryParams = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["X-Amz-Algorithm"] = "AWS4-HMAC-SHA256",
+            ["X-Amz-Credential"] = $"{accessKey}/{credentialScope}",
+            ["X-Amz-Date"] = amzDate,
+            ["X-Amz-Expires"] = expiresSeconds.ToString(),
+            ["X-Amz-SignedHeaders"] = "host"
+        };
+
+        var canonicalQuery = string.Join("&", queryParams.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
+        var canonicalRequest = $"PUT\n{canonicalUri}\n{canonicalQuery}\nhost:{baseUri.Authority}\n\nhost\nUNSIGNED-PAYLOAD";
+
+        var reqHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest))).ToLowerInvariant();
+        var stringToSign = $"AWS4-HMAC-SHA256\n{amzDate}\n{credentialScope}\n{reqHash}";
+
+        static byte[] Hmac(byte[] key, string data) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(data));
+        var signingKey = Hmac(Hmac(Hmac(Hmac(Encoding.UTF8.GetBytes($"AWS4{secretKey}"), dateStamp), region), "s3"), "aws4_request");
+        var signature = Convert.ToHexString(Hmac(signingKey, stringToSign)).ToLowerInvariant();
+
+        return $"{endpoint.TrimEnd('/')}{canonicalUri}?{canonicalQuery}&X-Amz-Signature={signature}";
+    }
+
     public static int RunSelfCheck()
     {
         if (!HasValidMagicBytes(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }, ".jpg"))
@@ -99,7 +180,14 @@ public sealed class MediaStorageService
         if (HasValidMagicBytes("<html>hello</html>"u8, ".jpg"))
             throw new Exception("Self-check failed: HTML disguised as .jpg was accepted.");
 
-        Console.WriteLine("MediaStorageService self-check passed (6/6 assertions).");
+        var presigned = CreateSigV4PresignedUrl(
+            "https://r2.example.com", "gudmarket", "products/test.jpg", "auto",
+            "AKIA_TEST", "SECRET_TEST", new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc), 300);
+        if (!presigned.Contains("X-Amz-Algorithm=AWS4-HMAC-SHA256", StringComparison.Ordinal)
+            || !presigned.Contains("X-Amz-Signature=", StringComparison.Ordinal))
+            throw new Exception("Self-check failed: SigV4 presigned URL invalid.");
+
+        Console.WriteLine("MediaStorageService self-check passed (7/7 assertions).");
         return 0;
     }
 }

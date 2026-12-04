@@ -1,4 +1,5 @@
 using System.Data;
+using Backend.Infrastructure;
 using Dapper;
 using Npgsql;
 
@@ -7,11 +8,13 @@ namespace Backend.Features.Orders;
 public class EscrowCronWorker : BackgroundService
 {
     private readonly NpgsqlDataSource _dataSource;
+    private readonly ProductCache _productCache;
     private readonly ILogger<EscrowCronWorker> _logger;
 
-    public EscrowCronWorker(NpgsqlDataSource dataSource, ILogger<EscrowCronWorker> logger)
+    public EscrowCronWorker(NpgsqlDataSource dataSource, ProductCache productCache, ILogger<EscrowCronWorker> logger)
     {
         _dataSource = dataSource;
+        _productCache = productCache;
         _logger = logger;
     }
 
@@ -67,7 +70,7 @@ public class EscrowCronWorker : BackgroundService
             INSERT INTO WalletTransactions (user_id, order_id, type, amount, balance_after, locked_balance_after, description)
             SELECT o.seller_id, o.id, 'ESCROW_RELEASE', o.seller_net_amount, u.balance, u.locked_balance, 'Tự động chuyển tiền sau 48h kiểm tra hàng'
             FROM updated_order o JOIN updated_user u ON u.id = o.seller_id;";
-        await conn.ExecuteAsync(releaseSql);
+        var released = await conn.ExecuteAsync(releaseSql);
 
         // 2. Expire PENDING_PAYMENT orders (15 mins passed without payment -> free product back to AVAILABLE)
         var expireSql = @"
@@ -86,7 +89,7 @@ public class EscrowCronWorker : BackgroundService
             UPDATE Products p
             SET status = 'AVAILABLE', updated_at = NOW()
             FROM updated_order u WHERE p.id = u.product_id;";
-        await conn.ExecuteAsync(expireSql);
+        var expired = await conn.ExecuteAsync(expireSql);
 
         // 3. Cancel ESCROW_HOLDING orders (72h passed and seller didn't ship -> refund buyer 100%)
         var cancelHoldSql = @"
@@ -116,7 +119,11 @@ public class EscrowCronWorker : BackgroundService
             INSERT INTO WalletTransactions (user_id, order_id, type, amount, balance_after, locked_balance_after, description)
             SELECT o.buyer_id, o.id, 'ESCROW_REFUND', o.amount, u.balance, u.locked_balance, 'Tự động hoàn 100% tiền do người bán không gửi hàng sau 72h'
             FROM updated_order o JOIN updated_buyer u ON u.id = o.buyer_id;";
-        await conn.ExecuteAsync(cancelHoldSql);
+        var cancelled = await conn.ExecuteAsync(cancelHoldSql);
+        if (released > 0 || expired > 0 || cancelled > 0)
+        {
+            await _productCache.InvalidateAsync();
+        }
 
         // 4. Auto-transition SHIPPING orders past deadline to DELIVERED (Default 7 days shipping window passed without dispute -> start 48h inspection)
         var shipToDeliveredSql = @"

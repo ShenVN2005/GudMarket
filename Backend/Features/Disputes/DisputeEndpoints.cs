@@ -9,6 +9,7 @@ namespace Backend.Features.Disputes;
 public record DisputeRequest(string Reason, List<string> EvidenceUrls);
 public record ReturnShippingRequest(string ReturnTrackingCode);
 public record ResolveDisputeRequest(string Decision, string? Note);
+public record PresignUploadRequest(string FileName, string? ContentType, long FileSizeBytes, string? Type = "evidence");
 
 public static class DisputeEndpoints
 {
@@ -27,6 +28,13 @@ public static class DisputeEndpoints
         app.MapPost("/api/uploads", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
         app.MapPost("/api/uploads/evidence", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
         app.MapPost("/api/uploads/products", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/presign", (PresignUploadRequest req, MediaStorageService mediaStorage) =>
+        {
+            var (result, error, statusCode) = mediaStorage.TryCreatePresignedPutUrl(req.FileName, req.FileSizeBytes, req.Type);
+            if (result == null)
+                return Results.Json(new { message = error }, statusCode: statusCode);
+            return Results.Ok(result);
+        }).RequireAuthorization().RequireRateLimiting("upload").WithTags("Uploads");
 
         var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
 
@@ -130,7 +138,7 @@ public static class DisputeEndpoints
         }).RequireAuthorization();
 
         // 5. Seller Confirms Return Received & Item OK -> 100% Refund Buyer
-        orderGroup.MapPost("/{id:guid}/return-confirm", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        orderGroup.MapPost("/{id:guid}/return-confirm", async (Guid id, ClaimsPrincipal user, IDbConnection db, ProductCache productCache) =>
         {
             var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
@@ -172,6 +180,7 @@ public static class DisputeEndpoints
             if (affected == 0)
                 return Results.BadRequest(new { message = "Không thể xác nhận (đơn không ở trạng thái hàng trả đã giao hoặc bạn không phải người bán)" });
 
+            await productCache.InvalidateAsync();
             return Results.Ok(new { message = "Đã xác nhận nhận lại hàng. Tiền đã được hoàn lại 100% vào ví người mua." });
         }).RequireAuthorization();
 
@@ -211,7 +220,7 @@ public static class DisputeEndpoints
         }).RequireAuthorization();
 
         // 7. Admin Dispute Resolution (3 Rulings)
-        var handleResolve = async (Guid id, ResolveDisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        var handleResolve = async (Guid id, ResolveDisputeRequest req, ClaimsPrincipal user, IDbConnection db, ProductCache productCache) =>
         {
             if (!user.IsInRole("ADMIN"))
                 return Results.Forbid();
@@ -267,6 +276,7 @@ public static class DisputeEndpoints
                 if (affected == 0)
                     return Results.BadRequest(new { message = "Đơn không ở trạng thái tranh chấp hợp lệ" });
 
+                await productCache.InvalidateAsync();
                 return Results.Ok(new { message = "Đã phán quyết: Chuyển tiền thành công vào ví người bán." });
             }
             else if (decision == "REFUND_BUYER")
@@ -308,6 +318,7 @@ public static class DisputeEndpoints
                 if (affected == 0)
                     return Results.BadRequest(new { message = "Đơn không ở trạng thái tranh chấp hợp lệ" });
 
+                await productCache.InvalidateAsync();
                 return Results.Ok(new { message = "Đã phán quyết: Hoàn tiền 100% thành công vào ví người mua." });
             }
             else // REQUIRE_RETURN
