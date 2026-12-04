@@ -102,20 +102,56 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   useEffect(() => {
     if (step !== 'VIETQR_PAYMENT' || !activeOrder?.id) return;
 
-    const intervalId = setInterval(async () => {
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const backoffDelays = [5000, 8000, 12000, 15000];
+    let attempt = 0;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = backoffDelays[Math.min(attempt, backoffDelays.length - 1)];
+      timerId = setTimeout(pollOnce, delay);
+    };
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (document.hidden) {
+        scheduleNext();
+        return;
+      }
+
       try {
         const synced = await apiClient.syncPayment(activeOrder.id);
-        if (synced && (synced.status === 'ESCROW_HOLDING' || synced.status === 'COMPLETED')) {
+        if (!cancelled && synced && (synced.status === 'ESCROW_HOLDING' || synced.status === 'COMPLETED')) {
           setActiveOrder(synced);
           setStep('ESCROW_CONFIRMED');
           await onOrderUpdatedRef.current();
+          return;
         }
       } catch {
         // Ignore polling failures until transfer clears
       }
-    }, 3000);
 
-    return () => clearInterval(intervalId);
+      attempt += 1;
+      scheduleNext();
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden && !cancelled) {
+        if (timerId) clearTimeout(timerId);
+        attempt = 0;
+        timerId = setTimeout(pollOnce, 1000);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [step, activeOrder?.id]);
 
   const copyToClipboard = (text: string, label: string) => {

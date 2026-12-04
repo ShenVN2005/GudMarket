@@ -1,6 +1,14 @@
 // 1. Core Models matching DB Schema exactly
 export type UserRole = 'USER' | 'ADMIN';
 
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  hasMore: boolean;
+}
+
 export interface User {
   id: string;
   email: string;

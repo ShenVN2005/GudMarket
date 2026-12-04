@@ -164,16 +164,43 @@ public static class OrderEndpoints
             });
         }).RequireRateLimiting("write");
 
-        // 2. Get Orders (with filters for Buyer / Seller)
-        group.MapGet("/", async (string? role, string? status, ClaimsPrincipal user, IDbConnection db) =>
+        // 2. Get Orders (with filters for Buyer / Seller, paginated)
+        group.MapGet("/", async (string? role, string? status, int? page, int? pageSize, ClaimsPrincipal user, IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var currentUserId))
                 return Results.Unauthorized();
 
             var userRole = user.FindFirstValue(ClaimTypes.Role);
+            var resolvedPage = Math.Max(1, page ?? 1);
+            var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
+            var offset = (resolvedPage - 1) * resolvedPageSize;
 
-            var sql = @"
+            var whereClause = @"
+                WHERE (
+                    (@IsAdmin = TRUE)
+                    OR (@Role = 'BUY' AND o.buyer_id = @UserId)
+                    OR (@Role = 'SELL' AND o.seller_id = @UserId)
+                    OR (@Role IS NULL AND (o.buyer_id = @UserId OR o.seller_id = @UserId))
+                )
+                AND (@Status IS NULL OR @Status = 'ALL' OR o.status = @Status)";
+
+            var queryParams = new
+            {
+                UserId = currentUserId,
+                IsAdmin = userRole == "ADMIN",
+                Role = role?.ToUpperInvariant(),
+                Status = status?.ToUpperInvariant(),
+                Limit = resolvedPageSize,
+                Offset = offset
+            };
+
+            var totalCount = await db.ExecuteScalarAsync<int>($@"
+                SELECT COUNT(1)
+                FROM Orders o
+                {whereClause};", queryParams);
+
+            var sql = $@"
                 SELECT
                     o.id,
                     o.order_code AS OrderCode,
@@ -207,24 +234,13 @@ public static class OrderEndpoints
                 FROM Orders o
                 JOIN Products p ON o.product_id = p.id
                 JOIN Users u_seller ON o.seller_id = u_seller.id
-                WHERE (
-                    (@IsAdmin = TRUE)
-                    OR (@Role = 'BUY' AND o.buyer_id = @UserId)
-                    OR (@Role = 'SELL' AND o.seller_id = @UserId)
-                    OR (@Role IS NULL AND (o.buyer_id = @UserId OR o.seller_id = @UserId))
-                )
-                AND (@Status IS NULL OR @Status = 'ALL' OR o.status = @Status)
-                ORDER BY o.created_at DESC;";
+                {whereClause}
+                ORDER BY o.created_at DESC
+                LIMIT @Limit OFFSET @Offset;";
 
-            var rows = await db.QueryAsync<dynamic>(sql, new
-            {
-                UserId = currentUserId,
-                IsAdmin = userRole == "ADMIN",
-                Role = role?.ToUpperInvariant(),
-                Status = status?.ToUpperInvariant()
-            });
+            var rows = await db.QueryAsync<dynamic>(sql, queryParams);
 
-            var result = rows.Select(r =>
+            var items = rows.Select(r =>
             {
                 var pImages = string.IsNullOrEmpty((string)r.productimageurlsjson)
                     ? Array.Empty<string>()
@@ -261,9 +277,16 @@ public static class OrderEndpoints
                     r.recipientphone != null ? (string?)r.recipientphone : null,
                     r.shippingaddress != null ? (string?)r.shippingaddress : null
                 );
-            });
+            }).ToList();
 
-            return Results.Ok(result);
+            return Results.Ok(new
+            {
+                items,
+                page = resolvedPage,
+                pageSize = resolvedPageSize,
+                totalCount,
+                hasMore = offset + items.Count < totalCount
+            });
         });
 
         // 3. Pay Order with Internal Wallet Balance (Atomic CTE)

@@ -6,6 +6,7 @@ import type {
   WalletTransaction,
   ProductStatus,
   FundReconciliation,
+  PagedResult,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api';
@@ -148,21 +149,35 @@ export const apiClient = {
     });
   },
 
-  getMe() {
-    return request<{ user: User; transactions: WalletTransaction[] }>('/me');
+  getMe(params?: { page?: number; pageSize?: number }) {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    return request<{
+      user: User;
+      transactions: WalletTransaction[];
+      transactionsPagination?: { page: number; pageSize: number; totalCount: number; hasMore: boolean };
+    }>(`/me${qs ? `?${qs}` : ''}`);
   },
 
   // 2. Products
-  getProducts(params?: { status?: ProductStatus | 'all'; search?: string }) {
+  getProducts(params?: { status?: ProductStatus | 'all'; search?: string; page?: number; pageSize?: number }) {
     const query = new URLSearchParams();
     if (params?.status) query.set('status', params.status);
     if (params?.search) query.set('search', params.search);
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<Product[]>(`/products${qs ? `?${qs}` : ''}`);
+    return request<PagedResult<Product>>(`/products${qs ? `?${qs}` : ''}`);
   },
 
-  getMyProducts() {
-    return request<Product[]>('/products/mine');
+  getMyProducts(params?: { page?: number; pageSize?: number }) {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    return request<PagedResult<Product>>(`/products/mine${qs ? `?${qs}` : ''}`);
   },
 
   getProduct(id: string) {
@@ -192,8 +207,12 @@ export const apiClient = {
   },
 
   // 3. Orders
-  getOrders() {
-    return request<Order[]>('/orders');
+  getOrders(params?: { page?: number; pageSize?: number }) {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    return request<PagedResult<Order>>(`/orders${qs ? `?${qs}` : ''}`);
   },
 
   createOrder(
@@ -330,8 +349,12 @@ export const apiClient = {
   },
 
   // 6. Admin User Management (The only way to create Admin accounts)
-  getAdminUsers() {
-    return request<User[]>('/admin/users');
+  getAdminUsers(params?: { page?: number; pageSize?: number }) {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    return request<PagedResult<User>>(`/admin/users${qs ? `?${qs}` : ''}`);
   },
 
   createAdminUser(data: { email: string; password: string; fullName: string; role: 'USER' | 'ADMIN' }) {

@@ -40,16 +40,51 @@ public static class ProductEndpoints
     {
         var group = app.MapGroup("/api/products").WithTags("Products");
 
-        // 1. Get products list with search, status, category & location filters
+        // 1. Get products list with search, status, category & location filters (paginated)
         group.MapGet("/", async (
             string? search,
             string? status,
             string? category,
             string? location,
+            int? page,
+            int? pageSize,
             ClaimsPrincipal user,
             IDbConnection db) =>
         {
-            var sql = @"
+            var resolvedPage = Math.Max(1, page ?? 1);
+            var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
+            var offset = (resolvedPage - 1) * resolvedPageSize;
+
+            var whereClause = @"
+                WHERE (@Status IS NULL OR @Status = 'all' OR p.status = @Status)
+                  AND (@Search IS NULL OR p.title ILIKE @SearchPattern OR p.description ILIKE @SearchPattern)
+                  AND (@Category IS NULL OR @Category = 'all' OR p.category = @Category)
+                  AND (@Location IS NULL OR @Location = 'all' OR p.location ILIKE @LocationPattern)";
+
+            var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+            var locationPattern = string.IsNullOrWhiteSpace(location) || location == "all" ? null : $"%{location.Trim()}%";
+            var filterStatus = user.IsInRole("ADMIN")
+                ? (string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status)
+                : "AVAILABLE";
+
+            var queryParams = new
+            {
+                Status = filterStatus,
+                Search = search,
+                SearchPattern = searchPattern,
+                Category = category,
+                Location = location,
+                LocationPattern = locationPattern,
+                Limit = resolvedPageSize,
+                Offset = offset
+            };
+
+            var totalCount = await db.ExecuteScalarAsync<int>($@"
+                SELECT COUNT(1)
+                FROM Products p
+                {whereClause}", queryParams);
+
+            var sql = $@"
                 SELECT
                     p.id,
                     p.seller_id AS SellerId,
@@ -66,38 +101,37 @@ public static class ProductEndpoints
                     COALESCE(p.condition, 'good') AS Condition
                 FROM Products p
                 JOIN Users u ON p.seller_id = u.id
-                WHERE (@Status IS NULL OR @Status = 'all' OR p.status = @Status)
-                  AND (@Search IS NULL OR p.title ILIKE @SearchPattern OR p.description ILIKE @SearchPattern)
-                  AND (@Category IS NULL OR @Category = 'all' OR p.category = @Category)
-                  AND (@Location IS NULL OR @Location = 'all' OR p.location ILIKE @LocationPattern)
-                ORDER BY p.created_at DESC";
+                {whereClause}
+                ORDER BY p.created_at DESC
+                LIMIT @Limit OFFSET @Offset";
 
-            var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
-            var locationPattern = string.IsNullOrWhiteSpace(location) || location == "all" ? null : $"%{location.Trim()}%";
-            var filterStatus = user.IsInRole("ADMIN")
-                ? (string.IsNullOrWhiteSpace(status) ? "AVAILABLE" : status)
-                : "AVAILABLE";
+            var rows = await db.QueryAsync<dynamic>(sql, queryParams);
+            var items = rows.Select(MapProductDto).ToList();
 
-            var rows = await db.QueryAsync<dynamic>(sql, new
+            return Results.Ok(new
             {
-                Status = filterStatus,
-                Search = search,
-                SearchPattern = searchPattern,
-                Category = category,
-                Location = location,
-                LocationPattern = locationPattern
+                items,
+                page = resolvedPage,
+                pageSize = resolvedPageSize,
+                totalCount,
+                hasMore = offset + items.Count < totalCount
             });
-
-            var result = rows.Select(MapProductDto);
-            return Results.Ok(result);
         });
 
-        // 1b. Get current user's own listings (all statuses)
-        group.MapGet("/mine", async (ClaimsPrincipal user, IDbConnection db) =>
+        // 1b. Get current user's own listings (all statuses, paginated)
+        group.MapGet("/mine", async (int? page, int? pageSize, ClaimsPrincipal user, IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
                 return Results.Unauthorized();
+
+            var resolvedPage = Math.Max(1, page ?? 1);
+            var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
+            var offset = (resolvedPage - 1) * resolvedPageSize;
+
+            var totalCount = await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM Products WHERE seller_id = @CallerId",
+                new { CallerId = callerId });
 
             var sql = @"
                 SELECT
@@ -117,10 +151,20 @@ public static class ProductEndpoints
                 FROM Products p
                 JOIN Users u ON p.seller_id = u.id
                 WHERE p.seller_id = @CallerId
-                ORDER BY p.created_at DESC";
+                ORDER BY p.created_at DESC
+                LIMIT @Limit OFFSET @Offset";
 
-            var rows = await db.QueryAsync<dynamic>(sql, new { CallerId = callerId });
-            return Results.Ok(rows.Select(MapProductDto));
+            var rows = await db.QueryAsync<dynamic>(sql, new { CallerId = callerId, Limit = resolvedPageSize, Offset = offset });
+            var items = rows.Select(MapProductDto).ToList();
+
+            return Results.Ok(new
+            {
+                items,
+                page = resolvedPage,
+                pageSize = resolvedPageSize,
+                totalCount,
+                hasMore = offset + items.Count < totalCount
+            });
         })
         .RequireAuthorization();
 

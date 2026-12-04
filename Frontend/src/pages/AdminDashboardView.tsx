@@ -69,9 +69,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   useEffect(() => {
     let isMounted = true;
     if (activeTab === 'USERS') {
-      apiClient.getAdminUsers()
-        .then((list) => {
-          if (isMounted && list) setAdminUsers(list);
+      apiClient.getAdminUsers({ pageSize: 60 })
+        .then((res) => {
+          if (isMounted && res?.items) setAdminUsers(res.items);
         })
         .catch(() => {});
     } else if (activeTab === 'WITHDRAWALS') {

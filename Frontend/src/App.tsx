@@ -56,6 +56,7 @@ export function App() {
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
 
   const currentUserRef = useRef<User | null>(currentUser);
+  const lastFocusRefreshRef = useRef<number>(0);
 
   useEffect(() => {
     currentUserRef.current = currentUser;
@@ -139,10 +140,10 @@ export function App() {
     }
     try {
       const [me, userOrders, wds, mine] = await Promise.all([
-        apiClient.getMe(),
-        apiClient.getOrders(),
+        apiClient.getMe({ pageSize: 60 }),
+        apiClient.getOrders({ pageSize: 60 }),
         apiClient.getWithdrawals(),
-        apiClient.getMyProducts(),
+        apiClient.getMyProducts({ pageSize: 60 }),
       ]);
 
       if (me?.user) {
@@ -150,8 +151,8 @@ export function App() {
         currentUserRef.current = me.user;
         setWalletTransactions(me.transactions || []);
         if (me.user.role === 'ADMIN') {
-          apiClient.getProducts({ status: 'all' }).then((allProds) => {
-            if (allProds) setAdminProducts(allProds);
+          apiClient.getProducts({ status: 'all', pageSize: 60 }).then((allProds) => {
+            if (allProds?.items) setAdminProducts(allProds.items);
           }).catch(() => {});
         } else {
           setAdminProducts([]);
@@ -161,9 +162,9 @@ export function App() {
           navigateTo('/', true, me.user);
         }
       }
-      if (userOrders) setOrders(userOrders);
+      if (userOrders?.items) setOrders(userOrders.items);
       if (wds) setWithdrawRequests(wds);
-      if (mine) setMyListings(mine);
+      if (mine?.items) setMyListings(mine.items);
     } catch {
       setAuthToken(null);
       setRefreshToken(null);
@@ -187,11 +188,17 @@ export function App() {
   useEffect(() => {
     let isMounted = true;
 
-    const refreshTabSession = () => {
+    const refreshTabSession = (force = false) => {
+      const now = Date.now();
+      if (!force && (document.hidden || now - lastFocusRefreshRef.current < 60_000)) {
+        return;
+      }
+      lastFocusRefreshRef.current = now;
+
       apiClient
-        .getProducts({ status: 'AVAILABLE' })
+        .getProducts({ status: 'AVAILABLE', pageSize: 60 })
         .then((liveProds) => {
-          if (isMounted && liveProds) setProducts(liveProds);
+          if (isMounted && liveProds?.items) setProducts(liveProds.items);
         })
         .catch(() => {})
         .finally(() => {
@@ -217,14 +224,15 @@ export function App() {
       }
     };
 
+    const handleFocus = () => refreshTabSession(false);
     const handlePopState = () => syncRouteFromLocation();
 
-    refreshTabSession();
-    window.addEventListener('focus', refreshTabSession);
+    refreshTabSession(true);
+    window.addEventListener('focus', handleFocus);
     window.addEventListener('popstate', handlePopState);
     return () => {
       isMounted = false;
-      window.removeEventListener('focus', refreshTabSession);
+      window.removeEventListener('focus', handleFocus);
       window.removeEventListener('popstate', handlePopState);
     };
   }, [loadUserData, navigateTo, syncRouteFromLocation]);
@@ -276,7 +284,7 @@ export function App() {
   const handleUpdateTrackingCode = (orderId: string, trackingCode: string) =>
     runAction(async () => {
       await apiClient.shipOrder(orderId, trackingCode);
-      setOrders(await apiClient.getOrders());
+      setOrders((await apiClient.getOrders({ pageSize: 60 })).items);
     }, 'Không thể cập nhật mã vận đơn', 'Đã cập nhật mã vận đơn! Đơn hàng đang trên đường giao.');
 
   const handleSyncOrderPayment = (orderId: string) =>
@@ -292,7 +300,7 @@ export function App() {
   const handleMarkDelivered = (orderId: string, evidenceUrls?: string[]) =>
     runAction(async () => {
       await apiClient.markDelivered(orderId, evidenceUrls);
-      setOrders(await apiClient.getOrders());
+      setOrders((await apiClient.getOrders({ pageSize: 60 })).items);
     }, 'Không thể cập nhật trạng thái', 'Đã xác nhận kiện hàng phát tới nơi! Bắt đầu đếm ngược 48 giờ kiểm tra hàng.');
 
   const handleConfirmReceived = (orderId: string) =>
@@ -304,14 +312,14 @@ export function App() {
   const handleSubmitDispute = (orderId: string, reason: string, evidenceUrls: string[]) =>
     runAction(async () => {
       await apiClient.fileDispute(orderId, reason, evidenceUrls);
-      setOrders(await apiClient.getOrders());
+      setOrders((await apiClient.getOrders({ pageSize: 60 })).items);
       setDisputeModalOrder(null);
     }, 'Không thể gửi khiếu nại', 'Đã gửi yêu cầu khiếu nại! Tiền của đơn hàng này đang được GudMarket bảo vệ an toàn.');
 
   const handleSubmitReturnTracking = (orderId: string, returnCode: string) =>
     runAction(async () => {
       await apiClient.submitReturnTracking(orderId, returnCode);
-      setOrders(await apiClient.getOrders());
+      setOrders((await apiClient.getOrders({ pageSize: 60 })).items);
     }, 'Không thể cập nhật mã vận đơn trả hàng', 'Đã cập nhật mã vận đơn gửi trả hàng thành công!');
 
   const handleConfirmReturnReceived = (orderId: string) =>
@@ -332,7 +340,7 @@ export function App() {
     if (!reason) return;
     return runAction(async () => {
       await apiClient.disputeReturn(orderId, reason);
-      setOrders(await apiClient.getOrders());
+      setOrders((await apiClient.getOrders({ pageSize: 60 })).items);
     }, 'Không thể khiếu nại hàng trả', 'Đã ghi nhận báo cáo hàng trả bị hư hỏng/tráo đổi! Admin GudMarket sẽ trực tiếp kiểm tra và xử lý.');
   };
 
@@ -346,22 +354,22 @@ export function App() {
     runAction(async () => {
       await apiClient.updateProductStatus(productId, 'AVAILABLE');
       const [allProds, publicProds] = await Promise.all([
-        apiClient.getProducts({ status: 'all' }),
-        apiClient.getProducts({ status: 'AVAILABLE' }),
+        apiClient.getProducts({ status: 'all', pageSize: 60 }),
+        apiClient.getProducts({ status: 'AVAILABLE', pageSize: 60 }),
       ]);
-      setAdminProducts(allProds);
-      setProducts(publicProds);
+      setAdminProducts(allProds.items);
+      setProducts(publicProds.items);
     }, 'Không thể duyệt sản phẩm');
 
   const handleAdminRejectProduct = (productId: string) =>
     runAction(async () => {
       await apiClient.updateProductStatus(productId, 'REJECTED');
       const [allProds, publicProds] = await Promise.all([
-        apiClient.getProducts({ status: 'all' }),
-        apiClient.getProducts({ status: 'AVAILABLE' }),
+        apiClient.getProducts({ status: 'all', pageSize: 60 }),
+        apiClient.getProducts({ status: 'AVAILABLE', pageSize: 60 }),
       ]);
-      setAdminProducts(allProds);
-      setProducts(publicProds);
+      setAdminProducts(allProds.items);
+      setProducts(publicProds.items);
     }, 'Không thể từ chối sản phẩm');
 
   const handleAdminResolveDispute = (orderId: string, decision: 'REFUND_BUYER' | 'PAY_SELLER' | 'REQUIRE_RETURN', note: string) =>
@@ -406,7 +414,7 @@ export function App() {
     runAction(async () => {
       await apiClient.updateProductStatus(productId, newStatus);
       setMyListings((prev) => prev.map((item) => (item.id === productId ? { ...item, status: newStatus } : item)));
-      setProducts(await apiClient.getProducts({ status: 'AVAILABLE' }));
+      setProducts((await apiClient.getProducts({ status: 'AVAILABLE', pageSize: 60 })).items);
     }, 'Không thể thay đổi trạng thái');
 
   const handleLogout = () => {

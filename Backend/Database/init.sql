@@ -1,5 +1,6 @@
 -- GudMarket PostgreSQL 16 Minimal 5-Table Schema
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- 1. USERS (Tích hợp số dư ví)
 CREATE TABLE IF NOT EXISTS Users (
@@ -48,6 +49,8 @@ ALTER TABLE Products ADD COLUMN IF NOT EXISTS location VARCHAR(128) NOT NULL DEF
 ALTER TABLE Products ADD COLUMN IF NOT EXISTS category VARCHAR(64) NOT NULL DEFAULT 'tech';
 ALTER TABLE Products ADD COLUMN IF NOT EXISTS condition VARCHAR(64) NOT NULL DEFAULT 'good';
 CREATE INDEX IF NOT EXISTS idx_products_status ON Products(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_products_title_trgm ON Products USING GIN (title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_products_catalog_filter ON Products(status, category, location, price, created_at DESC);
 
 -- 3. ORDERS (State machine, Vận đơn & Tranh chấp 1-1)
 CREATE SEQUENCE IF NOT EXISTS order_code_seq START WITH 100001 INCREMENT BY 1;
@@ -99,6 +102,7 @@ ALTER TABLE Orders ADD COLUMN IF NOT EXISTS shipping_address TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_orders_cron_deadline ON Orders(status, deadline_at) WHERE deadline_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_pending ON Orders(buyer_id, status, deadline_at);
+CREATE INDEX IF NOT EXISTS idx_orders_seller_created ON Orders(seller_id, created_at DESC);
 
 -- 4. WITHDRAW REQUESTS (Yêu cầu rút tiền ngân hàng)
 CREATE TABLE IF NOT EXISTS WithdrawRequests (

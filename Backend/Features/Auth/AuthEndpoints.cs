@@ -254,11 +254,15 @@ public static class AuthEndpoints
             return Results.Ok(new { message = "Đã đăng xuất thành công" });
         });
 
-        app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnection db) =>
+        app.MapGet("/api/me", async (int? page, int? pageSize, ClaimsPrincipal user, IDbConnection db) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
                 return Results.Unauthorized();
+
+            var resolvedPage = Math.Max(1, page ?? 1);
+            var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
+            var offset = (resolvedPage - 1) * resolvedPageSize;
 
             var userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
                 @"SELECT id, email, full_name, role, balance, locked_balance, created_at, updated_at
@@ -280,14 +284,19 @@ public static class AuthEndpoints
                 (DateTime)userRecord.updated_at
             );
 
+            var totalTxCount = await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM WalletTransactions WHERE user_id = @Id",
+                new { Id = userId });
+
             var txRows = await db.QueryAsync<dynamic>(
                 @"SELECT id, user_id, order_id, withdraw_request_id, provider_tx_id,
                          type, amount, locked_delta, balance_after, locked_balance_after,
                          description, created_at
                   FROM WalletTransactions
                   WHERE user_id = @Id
-                  ORDER BY created_at DESC",
-                new { Id = userId }
+                  ORDER BY created_at DESC
+                  LIMIT @Limit OFFSET @Offset",
+                new { Id = userId, Limit = resolvedPageSize, Offset = offset }
             );
 
             var transactions = txRows.Select(r => new {
@@ -303,9 +312,20 @@ public static class AuthEndpoints
                 lockedBalanceAfter = (long)r.locked_balance_after,
                 description = (string)r.description,
                 createdAt = (DateTime)r.created_at
-            });
+            }).ToList();
 
-            return Results.Ok(new { user = userDto, transactions });
+            return Results.Ok(new
+            {
+                user = userDto,
+                transactions,
+                transactionsPagination = new
+                {
+                    page = resolvedPage,
+                    pageSize = resolvedPageSize,
+                    totalCount = totalTxCount,
+                    hasMore = offset + transactions.Count < totalTxCount
+                }
+            });
         })
         .RequireAuthorization()
         .WithTags("Auth");
@@ -313,12 +333,18 @@ public static class AuthEndpoints
         // Admin User Management Endpoints (The ONLY way to create/manage Admin accounts)
         var adminGroup = app.MapGroup("/api/admin/users").WithTags("Admin").RequireAuthorization();
 
-        // 1. List all users
-        adminGroup.MapGet("/", async (ClaimsPrincipal user, IDbConnection db) =>
+        // 1. List users (paginated)
+        adminGroup.MapGet("/", async (int? page, int? pageSize, ClaimsPrincipal user, IDbConnection db) =>
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
 
-            var users = await db.QueryAsync<UserDto>(@"
+            var resolvedPage = Math.Max(1, page ?? 1);
+            var resolvedPageSize = Math.Clamp(pageSize ?? 24, 1, 60);
+            var offset = (resolvedPage - 1) * resolvedPageSize;
+
+            var totalCount = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM Users;");
+
+            var items = (await db.QueryAsync<UserDto>(@"
                 SELECT
                     id AS Id,
                     email AS Email,
@@ -329,9 +355,19 @@ public static class AuthEndpoints
                     created_at AS CreatedAt,
                     updated_at AS UpdatedAt
                 FROM Users
-                ORDER BY created_at DESC;"
-            );
-            return Results.Ok(users);
+                ORDER BY created_at DESC
+                LIMIT @Limit OFFSET @Offset;",
+                new { Limit = resolvedPageSize, Offset = offset }
+            )).ToList();
+
+            return Results.Ok(new
+            {
+                items,
+                page = resolvedPage,
+                pageSize = resolvedPageSize,
+                totalCount,
+                hasMore = offset + items.Count < totalCount
+            });
         });
 
         // 2. Create User / Admin (The ONLY way to create additional Admin accounts)
