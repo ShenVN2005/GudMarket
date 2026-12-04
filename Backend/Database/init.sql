@@ -10,9 +10,15 @@ CREATE TABLE IF NOT EXISTS Users (
     role VARCHAR(16) NOT NULL DEFAULT 'USER' CHECK (role IN ('USER', 'ADMIN')),
     balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
     locked_balance BIGINT NOT NULL DEFAULT 0 CHECK (locked_balance >= 0),
+    failed_login_attempts INT NOT NULL DEFAULT 0,
+    lockout_until TIMESTAMPTZ NULL,
+    last_failed_login_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DEFAULT 0;
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS lockout_until TIMESTAMPTZ NULL;
+ALTER TABLE Users ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMPTZ NULL;
 
 -- 2. PRODUCTS (Tin đăng đồ cũ C2C)
 CREATE TABLE IF NOT EXISTS Products (
@@ -82,6 +88,7 @@ ALTER TABLE Orders ADD COLUMN IF NOT EXISTS recipient_phone VARCHAR(64);
 ALTER TABLE Orders ADD COLUMN IF NOT EXISTS shipping_address TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_orders_cron_deadline ON Orders(status, deadline_at) WHERE deadline_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_orders_buyer_pending ON Orders(buyer_id, status, deadline_at);
 
 -- 4. WITHDRAW REQUESTS (Yêu cầu rút tiền ngân hàng)
 CREATE TABLE IF NOT EXISTS WithdrawRequests (

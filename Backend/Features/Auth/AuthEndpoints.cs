@@ -11,7 +11,7 @@ public sealed record JwtSettings(SymmetricSecurityKey SigningKey, string Issuer,
 public record RegisterRequest(string Email, string Password, string FullName);
 public record LoginRequest(string Email, string Password);
 public record AdminCreateUserRequest(string Email, string Password, string FullName, string Role);
-public record AdminUpdateUserRequest(string? FullName, string? Role, string? Password);
+public record AdminUpdateUserRequest(string? FullName, string? Role, string? Password, bool? Unlock = null);
 public class UserDto
 {
     public Guid Id { get; set; }
@@ -79,15 +79,16 @@ public static class AuthEndpoints
             var token = GenerateToken(user, jwtSettings);
 
             return Results.Ok(new { token, user });
-        });
+        }).RequireRateLimiting("auth");
 
-        group.MapPost("/login", async (LoginRequest req, IDbConnection db, JwtSettings jwtSettings) =>
+        group.MapPost("/login", async (LoginRequest req, HttpContext ctx, IDbConnection db, JwtSettings jwtSettings, LoginLockoutService lockout) =>
         {
             if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Password))
                 return Results.BadRequest(new { message = "Email và mật khẩu không được để trống" });
 
             var userRecord = await db.QuerySingleOrDefaultAsync<dynamic>(
-                @"SELECT id, email, password_hash, full_name, role, balance, locked_balance, created_at, updated_at
+                @"SELECT id, email, password_hash, full_name, role, balance, locked_balance,
+                         failed_login_attempts, lockout_until, created_at, updated_at
                   FROM Users WHERE email = @Email",
                 new { Email = req.Email.Trim().ToLower() }
             );
@@ -95,14 +96,41 @@ public static class AuthEndpoints
             if (userRecord == null)
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
 
+            var userId = (Guid)userRecord.id;
+            var remainingLockSeconds = lockout.GetRemainingLockoutSeconds(userRecord.lockout_until != null ? (DateTime?)userRecord.lockout_until : null);
+            if (remainingLockSeconds > 0)
+            {
+                ctx.Response.Headers.RetryAfter = remainingLockSeconds.ToString();
+                return Results.Json(new
+                {
+                    message = $"Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau {remainingLockSeconds} giây.",
+                    retryAfterSeconds = remainingLockSeconds
+                }, statusCode: StatusCodes.Status429TooManyRequests);
+            }
+
             string passwordHash = (string)userRecord.password_hash;
             var isPasswordValid = BCrypt.Net.BCrypt.Verify(req.Password, passwordHash);
 
             if (!isPasswordValid)
+            {
+                var (_, lockoutSeconds) = await lockout.RecordFailureAsync(userId, db);
+                if (lockoutSeconds > 0)
+                {
+                    ctx.Response.Headers.RetryAfter = lockoutSeconds.ToString();
+                    return Results.Json(new
+                    {
+                        message = $"Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau {lockoutSeconds} giây.",
+                        retryAfterSeconds = lockoutSeconds
+                    }, statusCode: StatusCodes.Status429TooManyRequests);
+                }
+
                 return Results.Json(new { message = "Email hoặc mật khẩu không đúng" }, statusCode: 401);
+            }
+
+            await lockout.ResetAsync(userId, db);
 
             var user = new UserDto(
-                (Guid)userRecord.id,
+                userId,
                 (string)userRecord.email,
                 (string)userRecord.full_name,
                 (string)userRecord.role,
@@ -114,7 +142,7 @@ public static class AuthEndpoints
 
             var token = GenerateToken(user, jwtSettings);
             return Results.Ok(new { token, user });
-        });
+        }).RequireRateLimiting("auth");
 
         app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnection db) =>
         {
@@ -270,6 +298,13 @@ public static class AuthEndpoints
                 {
                     updates.Add("password_hash = @Hash");
                     parameters.Add("Hash", newHash);
+                }
+
+                if (req.Unlock == true || !string.IsNullOrWhiteSpace(newHash))
+                {
+                    updates.Add("failed_login_attempts = 0");
+                    updates.Add("lockout_until = NULL");
+                    updates.Add("last_failed_login_at = NULL");
                 }
 
                 if (updates.Count > 0)

@@ -1,6 +1,8 @@
 using System.Data;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.RateLimiting;
 using Backend.Features.Auth;
 using Backend.Features.Disputes;
 using Backend.Features.Orders;
@@ -10,6 +12,7 @@ using Backend.Features.Withdrawals;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
@@ -18,6 +21,10 @@ using StackExchange.Redis;
 if (args.Contains("--self-check-payos"))
 {
     Environment.Exit(PayOsClient.RunSelfCheck());
+}
+if (args.Contains("--self-check-lockout"))
+{
+    Environment.Exit(LoginLockoutService.RunSelfCheck());
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -101,6 +108,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<LoginLockoutService>();
 builder.Services.AddHttpClient("PayOS", client =>
 {
     client.BaseAddress = new Uri("https://api-merchant.payos.vn/");
@@ -108,6 +116,74 @@ builder.Services.AddHttpClient("PayOS", client =>
 });
 builder.Services.AddScoped<PayOsClient>();
 builder.Services.AddHostedService<EscrowCronWorker>();
+
+// 2b. Rate Limiting (.NET 8 built-in)
+// shortcut: in-memory RateLimiter partitions per instance; upgrade to Redis distributed rate limiting in Fix Task 8
+static string GetIpPartitionKey(HttpContext ctx) =>
+    ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+static string GetUserOrIpPartitionKey(HttpContext ctx) =>
+    ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? GetIpPartitionKey(ctx);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau giây lát." },
+            cancellationToken: token);
+    };
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            $"global:{GetIpPartitionKey(ctx)}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("auth", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            $"auth:{GetIpPartitionKey(ctx)}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("upload", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            $"upload:{GetUserOrIpPartitionKey(ctx)}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 15,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("write", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            $"write:{GetUserOrIpPartitionKey(ctx)}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 // 3. CORS Policy for Frontend
 var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
@@ -212,6 +288,7 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // 6. Database Health Check Endpoint
 app.MapGet("/api/health/db", async (IDbConnection db) =>

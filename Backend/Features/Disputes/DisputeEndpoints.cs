@@ -45,9 +45,9 @@ public static class DisputeEndpoints
             return Results.Ok(new { url = fullUrl, relativeUrl });
         };
 
-        app.MapPost("/api/uploads", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
-        app.MapPost("/api/uploads/evidence", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
-        app.MapPost("/api/uploads/products", handleUpload).RequireAuthorization().DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/evidence", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
+        app.MapPost("/api/uploads/products", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
 
         var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
 

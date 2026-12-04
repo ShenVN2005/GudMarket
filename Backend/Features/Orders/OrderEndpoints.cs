@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using Dapper;
+using Npgsql;
 
 namespace Backend.Features.Orders;
 
@@ -52,8 +53,8 @@ public static class OrderEndpoints
     {
         var group = app.MapGroup("/api/orders").WithTags("Orders").RequireAuthorization();
 
-        // 1. Create Order with Atomic Product Reservation
-        group.MapPost("/", async (CreateOrderRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        // 1. Create Order with Atomic Product Reservation (max 3 concurrent PENDING_PAYMENT per buyer)
+        group.MapPost("/", async (CreateOrderRequest req, ClaimsPrincipal user, NpgsqlDataSource dataSource) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
@@ -72,6 +73,31 @@ public static class OrderEndpoints
                 prodGuid = Guid.Parse("d0000000-0000-0000-0000-000000000003");
             else if (!Guid.TryParse(rawId, out prodGuid))
                 return Results.BadRequest(new { message = "Mã sản phẩm không đúng định dạng UUID. Ví dụ hợp lệ: d0000000-0000-0000-0000-000000000001" });
+
+            await using var conn = await dataSource.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+
+            await conn.ExecuteAsync(
+                "SELECT pg_advisory_xact_lock(hashtext(@BuyerIdText));",
+                new { BuyerIdText = buyerId.ToString() },
+                transaction: tx);
+
+            var activePendingCount = await conn.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(1)
+                FROM Orders
+                WHERE buyer_id = @BuyerId
+                  AND status = 'PENDING_PAYMENT'
+                  AND (deadline_at IS NULL OR deadline_at > NOW());",
+                new { BuyerId = buyerId },
+                transaction: tx);
+
+            if (activePendingCount >= 3)
+            {
+                await tx.RollbackAsync();
+                return Results.Json(
+                    new { message = "Bạn đang có 3 đơn hàng chờ thanh toán. Vui lòng thanh toán hoặc chờ đơn cũ hết hạn trước khi tạo thêm." },
+                    statusCode: StatusCodes.Status429TooManyRequests);
+            }
 
             // Atomic CTE: Lock & reserve product (prevents race conditions)
             var sql = @"
@@ -103,17 +129,22 @@ public static class OrderEndpoints
                 FROM reserved_prod
                 RETURNING id, order_code;";
 
-            var created = await db.QuerySingleOrDefaultAsync<dynamic>(sql, new
+            var created = await conn.QuerySingleOrDefaultAsync<dynamic>(sql, new
             {
                 ProductId = prodGuid,
                 BuyerId = buyerId,
                 RecipientName = string.IsNullOrWhiteSpace(req.RecipientName) ? null : req.RecipientName.Trim(),
                 RecipientPhone = string.IsNullOrWhiteSpace(req.RecipientPhone) ? null : req.RecipientPhone.Trim(),
                 ShippingAddress = string.IsNullOrWhiteSpace(req.ShippingAddress) ? null : req.ShippingAddress.Trim()
-            });
+            }, transaction: tx);
 
             if (created == null)
+            {
+                await tx.RollbackAsync();
                 return Results.BadRequest(new { message = "Sản phẩm không còn khả dụng hoặc bạn không thể tự mua đồ của mình" });
+            }
+
+            await tx.CommitAsync();
 
             return Results.Ok(new
             {
@@ -121,7 +152,7 @@ public static class OrderEndpoints
                 orderCode = (long)created.order_code,
                 message = "Tạo đơn hàng giữ chỗ thành công. Vui lòng thanh toán trong 15 phút."
             });
-        });
+        }).RequireRateLimiting("write");
 
         // 2. Get Orders (with filters for Buyer / Seller)
         group.MapGet("/", async (string? role, string? status, ClaimsPrincipal user, IDbConnection db) =>

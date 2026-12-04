@@ -224,7 +224,8 @@ public static class ProductEndpoints
 
             return Results.Created($"/api/products/{productId}", createdProduct);
         })
-        .RequireAuthorization();
+        .RequireAuthorization()
+        .RequireRateLimiting("write");
 
         // 4. Update status (Approve/Reject by Admin, Hide/Unhide by Seller)
         group.MapPatch("/{id:guid}/status", async (
@@ -279,7 +280,8 @@ public static class ProductEndpoints
 
             return Results.Ok(new { id, status = newStatus, message = "Cập nhật trạng thái thành công" });
         })
-        .RequireAuthorization();
+        .RequireAuthorization()
+        .RequireRateLimiting("write");
     }
 
     private static ProductDto MapProductDto(dynamic r) => new(

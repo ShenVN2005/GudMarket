@@ -68,7 +68,7 @@ public static class WithdrawalEndpoints
                 return Results.BadRequest(new { message = "Số dư khả dụng trong ví không đủ để rút tiền" });
 
             return Results.Ok(created);
-        }).RequireAuthorization();
+        }).RequireAuthorization().RequireRateLimiting("write");
 
         // 2. Get Withdrawals List (User gets own, Admin gets all)
         group.MapGet("/", async (string? status, ClaimsPrincipal user, IDbConnection db) =>
