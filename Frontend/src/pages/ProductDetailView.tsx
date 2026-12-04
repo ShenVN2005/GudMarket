@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { Product, User } from '../api/types';
 import { formatCurrency, PRODUCT_STATUS_LABELS } from '../api/types';
 import { apiClient } from '../api/client';
+import { isVideoUrl } from '../utils/media';
 
 const CATEGORY_LABELS: Record<string, string> = {
   tech: 'Đồ điện tử & Công nghệ',
@@ -111,8 +113,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     label: product.status,
     badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200',
   };
-  const images = product.imageUrls.length > 0 ? product.imageUrls : [''];
-  const mainImage = images[activeImageIdx] || images[0];
+  const mediaItems = product.imageUrls.map((u) => u.trim()).filter(Boolean);
+  const safeIdx = mediaItems.length > 0 ? Math.min(activeImageIdx, mediaItems.length - 1) : 0;
+  const mainMedia = mediaItems[safeIdx] || '';
+  const mainIsVideo = isVideoUrl(mainMedia);
   const isOwner = currentUser?.id === product.sellerId;
   const isAvailable = product.status === 'AVAILABLE';
   const sellerName = product.sellerName || 'Thành viên GudMarket';
@@ -144,40 +148,90 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* 2-Column 60% / 40% Desktop Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-5 items-start">
-        {/* Left Column (~60%): Product Images + Detailed Description */}
+        {/* Left Column (~60%): Product Images/Videos + Detailed Description */}
         <div className="space-y-4 min-w-0">
           <div className="bg-white rounded-xl border border-zinc-200/80 p-3 space-y-2.5">
             <div className="aspect-[4/3] bg-zinc-100 rounded-lg overflow-hidden relative">
-              {mainImage ? (
-                <img
-                  src={mainImage}
-                  alt={product.title}
-                  className={`w-full h-full object-cover ${product.status === 'SOLD' ? 'grayscale' : ''}`}
-                />
+              {mainMedia ? (
+                mainIsVideo ? (
+                  <video
+                    key={mainMedia}
+                    src={mainMedia}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full h-full object-contain bg-black"
+                  />
+                ) : (
+                  <img
+                    src={mainMedia}
+                    alt={product.title}
+                    className={`w-full h-full object-cover ${product.status === 'SOLD' ? 'grayscale' : ''}`}
+                  />
+                )
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400">
-                  Chưa có hình ảnh
+                  Chưa có hình ảnh hoặc video
                 </div>
+              )}
+
+              {mediaItems.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveImageIdx((safeIdx - 1 + mediaItems.length) % mediaItems.length)}
+                    aria-label="Xem mục trước"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white inline-flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveImageIdx((safeIdx + 1) % mediaItems.length)}
+                    aria-label="Xem mục tiếp theo"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white inline-flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-medium tabular-nums backdrop-blur-sm">
+                    {mainIsVideo ? 'Video · ' : ''}
+                    {safeIdx + 1} / {mediaItems.length}
+                  </span>
+                </>
               )}
             </div>
 
-            {product.imageUrls.length > 1 && (
+            {mediaItems.length > 1 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                {product.imageUrls.map((url, idx) => (
-                  <button
-                    key={`${url}-${idx}`}
-                    type="button"
-                    onClick={() => setActiveImageIdx(idx)}
-                    aria-label={`Xem ảnh ${idx + 1}`}
-                    className={`w-16 h-16 rounded-lg overflow-hidden border-2 flex-shrink-0 transition-all cursor-pointer ${
-                      idx === activeImageIdx
-                        ? 'border-emerald-700 ring-2 ring-emerald-700/15'
-                        : 'border-zinc-200/80 opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <img src={url} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
-                  </button>
-                ))}
+                {mediaItems.map((url, idx) => {
+                  const itemIsVideo = isVideoUrl(url);
+                  return (
+                    <button
+                      key={`${url}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveImageIdx(idx)}
+                      aria-label={itemIsVideo ? `Xem video ${idx + 1}` : `Xem ảnh ${idx + 1}`}
+                      className={`relative w-16 h-16 rounded-lg overflow-hidden border-2 flex-shrink-0 transition-all cursor-pointer ${
+                        idx === safeIdx
+                          ? 'border-emerald-700 ring-2 ring-emerald-700/15'
+                          : 'border-zinc-200/80 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {itemIsVideo ? (
+                        <>
+                          <video src={url} muted playsInline preload="metadata" className="w-full h-full object-cover bg-black" />
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                            <span className="w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center">
+                              <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <img src={url} alt={`${product.title} ${idx + 1}`} className="w-full h-full object-cover" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

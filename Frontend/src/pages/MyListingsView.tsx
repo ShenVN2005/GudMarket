@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Product, ProductStatus } from '../api/types';
 import { formatCurrency, PRODUCT_STATUS_LABELS } from '../api/types';
+import { getPrimaryMedia } from '../utils/media';
 
 interface MyListingsViewProps {
   listings: Product[];
@@ -94,11 +95,24 @@ export const MyListingsView: React.FC<MyListingsViewProps> = ({
                 className="bg-white border border-zinc-200/80 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-3.5">
-                  <img
-                    src={item.imageUrls[0]}
-                    alt={item.title}
-                    className="w-20 h-16 rounded-lg object-cover bg-zinc-100 border border-zinc-200/80 flex-shrink-0"
-                  />
+                  {(() => {
+                    const primary = getPrimaryMedia(item.imageUrls);
+                    return primary.isVideo ? (
+                      <video
+                        src={primary.url}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-20 h-16 rounded-lg object-cover bg-black border border-zinc-200/80 flex-shrink-0"
+                      />
+                    ) : (
+                      <img
+                        src={primary.url}
+                        alt={item.title}
+                        className="w-20 h-16 rounded-lg object-cover bg-zinc-100 border border-zinc-200/80 flex-shrink-0"
+                      />
+                    );
+                  })()}
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusMeta.badgeClass}`}>

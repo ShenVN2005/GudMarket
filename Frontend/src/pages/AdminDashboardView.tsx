@@ -5,6 +5,7 @@ import { apiClient } from '../api/client';
 import { Modal } from '../components/ui/Modal';
 import { CloseButton } from '../components/ui/CloseButton';
 import { useFeedback } from '../components/ui/feedback-context';
+import { getPrimaryMedia } from '../utils/media';
 
 interface AdminDashboardViewProps {
   products: Product[];
@@ -320,7 +321,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   >
                     <div className="flex items-start gap-3.5">
                       <img
-                        src={p.imageUrls[0] || 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=400&q=80'}
+                        src={getPrimaryMedia(p.imageUrls).url || 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=400&q=80'}
                         alt={p.title}
                         className="w-20 h-20 object-cover rounded-xl border border-zinc-200 flex-shrink-0"
                       />

@@ -6,6 +6,7 @@ import { removeVietnameseTones } from '../constants/locations';
 import { ProductCard } from '../components/ProductCard';
 import { SearchableLocationSelect } from '../components/SearchableLocationSelect';
 import { CATALOG_CATEGORIES, PRICE_PRESETS } from '../utils/routing';
+import { getPrimaryMedia } from '../utils/media';
 
 interface MarketplaceViewProps {
   products: Product[];
@@ -350,7 +351,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                           : 'rotate-3 -ml-10 sm:-ml-12 z-20 w-28 h-28 sm:w-36 sm:h-36'
                       }`}
                     >
-                      <img src={item.imageUrls[0]} alt={item.title} className="w-full h-full object-cover" />
+                      {(() => {
+                        const primary = getPrimaryMedia(item.imageUrls);
+                        return primary.isVideo ? (
+                          <video src={primary.url} muted playsInline preload="metadata" className="w-full h-full object-cover bg-black" />
+                        ) : (
+                          <img src={primary.url} alt={item.title} className="w-full h-full object-cover" />
+                        );
+                      })()}
                     </button>
                   ))
                 ) : (

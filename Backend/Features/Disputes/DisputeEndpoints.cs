@@ -22,10 +22,10 @@ public static class DisputeEndpoints
             if (file.Length > 50 * 1024 * 1024)
                 return Results.BadRequest(new { message = "Kích thước file tối đa 50MB" });
 
-            var allowedExts = new[] { ".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov" };
+            var allowedExts = new[] { ".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".webm" };
             var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
             if (!allowedExts.Contains(ext))
-                return Results.BadRequest(new { message = "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov)" });
+                return Results.BadRequest(new { message = "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov, .webm)" });
 
             var subfolder = type?.ToLowerInvariant() == "products" ? "products" : "evidence";
             var uploadsDir = Path.Combine(env.ContentRootPath, "wwwroot", "uploads", subfolder);

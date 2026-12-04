@@ -1,7 +1,8 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, Play, Images } from 'lucide-react';
 import type { Product } from '../api/types';
 import { formatCurrency } from '../api/types';
+import { getPrimaryMedia, hasVideoMedia } from '../utils/media';
 
 interface ProductCardProps {
   product: Product;
@@ -18,6 +19,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
     month: '2-digit',
   });
 
+  const primary = getPrimaryMedia(p.imageUrls);
+  const containsVideo = hasVideoMedia(p.imageUrls);
+  const mediaCount = p.imageUrls.filter(Boolean).length;
+
   return (
     <article
       className={`group relative bg-white rounded-xl overflow-hidden shadow-sm ring-1 ring-zinc-900/[0.04] hover:shadow-lg hover:shadow-zinc-900/[0.08] hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 transition-[box-shadow,transform] duration-200 ease-out flex flex-col has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-emerald-600 has-[button:focus-visible]:ring-offset-2 ${
@@ -25,23 +30,50 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
       }`}
     >
       <div className="aspect-square bg-zinc-100 overflow-hidden relative">
-        <img
-          src={p.imageUrls[0]}
-          alt={p.title}
-          loading="lazy"
-          decoding="async"
-          width={400}
-          height={400}
-          className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] motion-reduce:transform-none ${
-            isSold ? 'grayscale' : ''
-          }`}
-        />
+        {primary.isVideo ? (
+          <video
+            src={primary.url}
+            muted
+            playsInline
+            preload="metadata"
+            className={`w-full h-full object-cover bg-black ${isSold ? 'grayscale' : ''}`}
+          />
+        ) : (
+          <img
+            src={primary.url}
+            alt={p.title}
+            loading="lazy"
+            decoding="async"
+            width={400}
+            height={400}
+            className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] motion-reduce:transform-none ${
+              isSold ? 'grayscale' : ''
+            }`}
+          />
+        )}
         <span className="absolute top-2 left-2 text-[11px] font-medium px-2 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
           {conditionText}
         </span>
         {!isAvailable && (
           <span className="absolute top-2 right-2 backdrop-blur-md bg-white/90 text-zinc-900 border border-black/5 text-[11px] font-medium px-2 py-0.5 rounded-full">
             {isReserved ? 'Đang giao dịch' : 'Đã bán'}
+          </span>
+        )}
+        {(containsVideo || mediaCount > 1) && (
+          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/65 text-white backdrop-blur-sm text-[10px] font-medium tabular-nums">
+            {containsVideo && (
+              <span className="inline-flex items-center gap-0.5">
+                <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                <span>Video</span>
+              </span>
+            )}
+            {containsVideo && mediaCount > 1 && <span aria-hidden="true">·</span>}
+            {mediaCount > 1 && (
+              <span className="inline-flex items-center gap-0.5">
+                <Images className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>{mediaCount}</span>
+              </span>
+            )}
           </span>
         )}
       </div>

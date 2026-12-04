@@ -4,6 +4,7 @@ import { formatCurrency } from '../api/types';
 import { apiClient } from '../api/client';
 import { CountdownTimer } from '../components/CountdownTimer';
 import { useFeedback } from '../components/ui/feedback-context';
+import { getPrimaryMedia } from '../utils/media';
 
 type CheckoutStep = 'CONFIRM' | 'VIETQR_PAYMENT' | 'ESCROW_CONFIRMED';
 
@@ -143,7 +144,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         orderCode: created.orderCode,
         productId: product.id,
         productTitle: product.title,
-        productImageUrl: product.imageUrls[0],
+        productImageUrl: getPrimaryMedia(product.imageUrls).url,
         buyerId: currentUser.id,
         sellerId: product.sellerId,
         sellerName: product.sellerName,
@@ -253,7 +254,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   }
 
   const displayTitle = product?.title || activeOrder?.productTitle || 'Đơn hàng GudMarket';
-  const displayImage = product?.imageUrls[0] || activeOrder?.productImageUrl || '';
+  const displayImage = getPrimaryMedia(product?.imageUrls).url || activeOrder?.productImageUrl || '';
   const displayPrice = product?.price ?? activeOrder?.amount ?? 0;
   const displaySellerName = product?.sellerName || activeOrder?.sellerName || 'Người bán GudMarket';
   const displayLocation = product?.sellerLocation || 'Toàn quốc';
