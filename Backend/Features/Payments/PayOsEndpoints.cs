@@ -1,173 +1,163 @@
 using System.Data;
-using System.Security.Cryptography;
-using System.Text;
+using System.Security.Claims;
 using System.Text.Json;
+using Backend.Features.Orders;
 using Dapper;
+using Npgsql;
 
 namespace Backend.Features.Payments;
 
-public record PayOsWebhookPayload(
-    int code,
-    string desc,
-    bool success,
-    PayOsWebhookData? data,
-    string? signature
-);
-
-public record PayOsWebhookData(
-    long orderCode,
-    long amount,
-    string description,
-    string accountNumber,
-    string reference,
-    string transactionDateTime,
-    string paymentLinkId
-);
-
 public static class PayOsEndpoints
 {
+    private static readonly HashSet<string> AlreadyPaidStatuses = new(StringComparer.Ordinal)
+    {
+        "ESCROW_HOLDING", "SHIPPING", "DELIVERED", "COMPLETED",
+        "DISPUTED", "RETURN_PENDING", "RETURNING", "RETURN_DELIVERED", "RETURN_DISPUTED"
+    };
+
     public static void MapPayOsEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/payments").WithTags("Payments");
 
-        // 1. Create VietQR Payment Information
-        group.MapPost("/orders/{id:guid}/create-payment-link", async (Guid id, IDbConnection db, IConfiguration config) =>
+        // 1. Create VietQR Payment Information (Auth + Ownership required)
+        group.MapPost("/orders/{id:guid}/create-payment-link", async (
+            Guid id,
+            ClaimsPrincipal user,
+            IDbConnection db,
+            PayOsClient payOsClient) =>
         {
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
+                return Results.Unauthorized();
+
             var order = await db.QuerySingleOrDefaultAsync<dynamic>(
-                @"SELECT id, order_code, amount, status FROM Orders WHERE id = @Id",
+                @"SELECT id, order_code, amount, status, buyer_id, seller_id FROM Orders WHERE id = @Id",
                 new { Id = id }
             );
 
             if (order == null)
                 return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
 
+            var buyerId = (Guid)order.buyer_id;
+            var sellerId = (Guid)order.seller_id;
+            if (callerId != buyerId && callerId != sellerId && !user.IsInRole("ADMIN"))
+                return Results.Forbid();
+
             long orderCode = (long)order.order_code;
             long amount = (long)order.amount;
             var addInfo = $"GM{orderCode}";
 
-            var clientId = config["PayOS:ClientId"];
-            var apiKey = config["PayOS:ApiKey"];
-            var checksumKey = config["PayOS:ChecksumKey"];
-
-            string bankName = "MBBank (Ngân hàng Quân Đội)";
-            string accountNumber = "REDACTED_BANK_ACCOUNT";
-            string accountName = "REDACTED_ACCOUNT_NAME";
-            string? checkoutUrl = null;
-            string qrUrl = $"https://img.vietqr.io/image/970422-{accountNumber}-compact2.png?amount={amount}&addInfo={addInfo}&accountName={Uri.EscapeDataString(accountName)}";
-
-            if (!string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(apiKey) && !string.IsNullOrWhiteSpace(checksumKey))
-            {
-                try
-                {
-                    using var http = new HttpClient();
-                    http.DefaultRequestHeaders.Add("x-client-id", clientId);
-                    http.DefaultRequestHeaders.Add("x-api-key", apiKey);
-                    http.DefaultRequestHeaders.Add("User-Agent", "GudMarket-App/1.0");
-
-                    var cancelUrl = "http://localhost:5173";
-                    var returnUrl = "http://localhost:5173";
-                    var dataStr = $"amount={amount}&cancelUrl={cancelUrl}&description={addInfo}&orderCode={orderCode}&returnUrl={returnUrl}";
-
-                    using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(checksumKey));
-                    var hashBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(dataStr));
-                    var signature = Convert.ToHexString(hashBytes).ToLowerInvariant();
-
-                    var payosReq = new
-                    {
-                        orderCode,
-                        amount,
-                        description = addInfo,
-                        cancelUrl,
-                        returnUrl,
-                        signature
-                    };
-
-                    var response = await http.PostAsJsonAsync("https://api-merchant.payos.vn/v2/payment-requests", payosReq);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-                        if (json.TryGetProperty("data", out var d))
-                        {
-                            if (d.TryGetProperty("accountNumber", out var accNo))
-                                accountNumber = accNo.GetString() ?? accountNumber;
-                            if (d.TryGetProperty("accountName", out var accNm))
-                                accountName = accNm.GetString() ?? accountName;
-                            if (d.TryGetProperty("checkoutUrl", out var chkUrl))
-                                checkoutUrl = chkUrl.GetString();
-                            if (d.TryGetProperty("qrCode", out var qrCodeStr))
-                            {
-                                var code = qrCodeStr.GetString();
-                                if (!string.IsNullOrEmpty(code))
-                                {
-                                    qrUrl = $"https://api.qrserver.com/v1/create-qr-code/?size=300x300&data={Uri.EscapeDataString(code)}";
-                                }
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fallback to VietQR direct template
-                }
-            }
+            var link = await payOsClient.CreatePaymentLinkAsync(orderCode, amount, addInfo);
 
             return Results.Ok(new
             {
                 orderId = (Guid)order.id,
                 orderCode,
                 amount,
-                bankName,
-                accountNumber,
-                accountName,
+                bankName = link.BankName,
+                accountNumber = link.AccountNumber,
+                accountName = link.AccountName,
                 description = addInfo,
-                qrUrl,
-                checkoutUrl
+                qrUrl = link.QrUrl,
+                checkoutUrl = link.CheckoutUrl
             });
-        });
+        })
+        .RequireAuthorization();
 
-        // 2. PayOS Webhook Handler (HMAC-SHA256 & Idempotent via provider_tx_id)
-        group.MapPost("/webhooks/payos", async (PayOsWebhookPayload payload, IDbConnection db, IConfiguration config) =>
+        // 2. PayOS Webhook Handler (Strict HMAC-SHA256 + Transaction + FOR UPDATE + Idempotency)
+        group.MapPost("/webhooks/payos", async (
+            JsonElement payload,
+            NpgsqlDataSource dataSource,
+            IConfiguration config) =>
         {
-            if (payload.data == null)
-                return Results.Ok(new { message = "No data" });
+            var checksumKey = config["PayOS:ChecksumKey"];
+            if (string.IsNullOrWhiteSpace(checksumKey))
+                return Results.Json(new { message = "PayOS webhook chưa được cấu hình" }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            var checksumKey = config["PayOS:ChecksumKey"] ?? "REDACTED_PAYOS_CHECKSUM";
-            var data = payload.data;
-            var reference = string.IsNullOrWhiteSpace(data.reference) ? data.orderCode.ToString() : data.reference;
-            var providerTxId = $"PAYOS_{data.orderCode}_{reference}";
+            if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Object)
+                return Results.Unauthorized();
 
-            // Check if order exists
-            var order = await db.QuerySingleOrDefaultAsync<dynamic>(
-                @"SELECT id, buyer_id, amount, status FROM Orders WHERE order_code = @OrderCode FOR UPDATE",
-                new { OrderCode = data.orderCode }
+            var signature = payload.TryGetProperty("signature", out var sigEl) && sigEl.ValueKind == JsonValueKind.String
+                ? sigEl.GetString()
+                : null;
+
+            if (!PayOsClient.VerifyWebhookSignature(dataEl, signature, checksumKey))
+                return Results.Unauthorized();
+
+            if (!dataEl.TryGetProperty("orderCode", out var orderCodeEl) || !orderCodeEl.TryGetInt64(out var orderCode))
+                return Results.BadRequest(new { message = "Thiếu orderCode hợp lệ" });
+
+            if (!dataEl.TryGetProperty("amount", out var amountEl) || !amountEl.TryGetInt64(out var paidAmount))
+                return Results.BadRequest(new { message = "Thiếu amount hợp lệ" });
+
+            var rawReference = dataEl.TryGetProperty("reference", out var refEl) && refEl.ValueKind == JsonValueKind.String
+                ? refEl.GetString()
+                : null;
+            var reference = string.IsNullOrWhiteSpace(rawReference) ? orderCode.ToString() : rawReference.Trim();
+            var providerTxId = $"PAYOS_{orderCode}_{reference}";
+
+            await using var conn = await dataSource.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+
+            var order = await conn.QuerySingleOrDefaultAsync<dynamic>(
+                @"SELECT id, product_id, buyer_id, amount, status FROM Orders WHERE order_code = @OrderCode FOR UPDATE",
+                new { OrderCode = orderCode },
+                transaction: tx
             );
 
             if (order == null)
+            {
+                await tx.CommitAsync();
                 return Results.Ok(new { message = "Order not found, ignored" });
+            }
 
             var orderId = (Guid)order.id;
+            var productId = (Guid)order.product_id;
             var buyerId = (Guid)order.buyer_id;
             var expectedAmount = (long)order.amount;
             var currentStatus = (string)order.status;
 
-            // Idempotency: prevent double processing
-            var existingTx = await db.QuerySingleOrDefaultAsync<Guid?>(
+            var existingTx = await conn.QuerySingleOrDefaultAsync<Guid?>(
                 "SELECT id FROM WalletTransactions WHERE provider_tx_id = @ProviderTxId",
-                new { ProviderTxId = providerTxId }
+                new { ProviderTxId = providerTxId },
+                transaction: tx
             );
 
             if (existingTx.HasValue)
+            {
+                await tx.CommitAsync();
                 return Results.Ok(new { message = "Transaction already processed" });
+            }
+
+            // Guard against webhook arriving after sync-payment already recorded PAYOS_ESCROW_IN
+            if (AlreadyPaidStatuses.Contains(currentStatus) && paidAmount == expectedAmount)
+            {
+                var existingEscrowTx = await conn.QuerySingleOrDefaultAsync<Guid?>(
+                    "SELECT id FROM WalletTransactions WHERE order_id = @OrderId AND type = 'PAYOS_ESCROW_IN'",
+                    new { OrderId = orderId },
+                    transaction: tx
+                );
+                if (existingEscrowTx.HasValue)
+                {
+                    await tx.CommitAsync();
+                    return Results.Ok(new { message = "Order already paid" });
+                }
+            }
 
             // Case A: Valid on-time payment
-            if (currentStatus == "PENDING_PAYMENT" && data.amount == expectedAmount)
+            if (currentStatus == "PENDING_PAYMENT" && paidAmount == expectedAmount)
             {
-                await db.ExecuteAsync(@"
+                await conn.ExecuteAsync(@"
                     UPDATE Orders
                     SET status = 'ESCROW_HOLDING',
                         deadline_at = NOW() + INTERVAL '72 hours',
                         updated_at = NOW()
                     WHERE id = @Id;
+
+                    UPDATE Products
+                    SET status = 'RESERVED',
+                        updated_at = NOW()
+                    WHERE id = @ProductId;
 
                     INSERT INTO WalletTransactions (
                         user_id, order_id, provider_tx_id, type, amount,
@@ -178,18 +168,28 @@ public static class PayOsEndpoints
                         @Id,
                         @ProviderTxId,
                         'PAYOS_ESCROW_IN',
-                        0,
+                        @Amount,
                         u.balance,
                         u.locked_balance,
                         'Thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
-                    FROM Users u WHERE u.id = @BuyerId;",
-                    new { Id = orderId, BuyerId = buyerId, ProviderTxId = providerTxId, OrderCode = data.orderCode }
+                    FROM Users u WHERE u.id = @BuyerId
+                    ON CONFLICT DO NOTHING;",
+                    new
+                    {
+                        Id = orderId,
+                        ProductId = productId,
+                        BuyerId = buyerId,
+                        ProviderTxId = providerTxId,
+                        Amount = expectedAmount,
+                        OrderCode = orderCode
+                    },
+                    transaction: tx
                 );
             }
-            // Case B: Late or Overpayment (Order was already expired or cancelled)
+            // Case B: Late or Overpayment (Order was already expired, cancelled, or mismatched amount)
             else
             {
-                await db.ExecuteAsync(@"
+                await conn.ExecuteAsync(@"
                     UPDATE Users
                     SET balance = balance + @PaidAmount,
                         updated_at = NOW()
@@ -208,86 +208,132 @@ public static class PayOsEndpoints
                         u.balance,
                         u.locked_balance,
                         'Cộng tiền thanh toán dư/trễ cho đơn GM' || @OrderCode
-                    FROM Users u WHERE u.id = @BuyerId;",
-                    new { BuyerId = buyerId, Id = orderId, ProviderTxId = providerTxId, PaidAmount = data.amount, OrderCode = data.orderCode }
+                    FROM Users u WHERE u.id = @BuyerId
+                    ON CONFLICT (provider_tx_id) DO NOTHING;",
+                    new { BuyerId = buyerId, Id = orderId, ProviderTxId = providerTxId, PaidAmount = paidAmount, OrderCode = orderCode },
+                    transaction: tx
                 );
             }
 
+            await tx.CommitAsync();
             return Results.Ok(new { success = true });
         });
 
-        // 3. Sync Payment State ("Tôi đã chuyển khoản" button on UI & Polling)
-        // Directly verifies with payOS API if client credentials exist
-        group.MapPost("/orders/{id:guid}/sync-payment", async (Guid id, IDbConnection db, IConfiguration config) =>
+        // 3. Unified Sync Payment Handler (mapped to both /api/payments/orders/{id}/sync-payment & /api/orders/{id}/sync-payment)
+        var handleSyncPayment = async (
+            Guid id,
+            ClaimsPrincipal user,
+            NpgsqlDataSource dataSource,
+            PayOsClient payOsClient) =>
         {
-            var order = await db.QuerySingleOrDefaultAsync<dynamic>(
-                @"SELECT id, buyer_id, order_code, amount, status FROM Orders WHERE id = @Id",
+            var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var callerId))
+                return Results.Unauthorized();
+
+            var preCheck = await dataSource.CreateConnection().QuerySingleOrDefaultAsync<dynamic>(
+                @"SELECT id, buyer_id, seller_id, order_code, amount, status FROM Orders WHERE id = @Id",
                 new { Id = id }
             );
 
-            if (order == null)
+            if (preCheck == null)
                 return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
 
-            var currentStatus = (string)order.status;
+            var preBuyerId = (Guid)preCheck.buyer_id;
+            var preSellerId = (Guid)preCheck.seller_id;
+            if (callerId != preBuyerId && callerId != preSellerId && !user.IsInRole("ADMIN"))
+                return Results.Forbid();
 
-            // If already paid and active, return current state
-            if (currentStatus != "PENDING_PAYMENT" && currentStatus != "EXPIRED")
+            var preStatus = (string)preCheck.status;
+            if (preStatus != "PENDING_PAYMENT" && preStatus != "EXPIRED")
             {
-                var currentDto = await Backend.Features.Orders.OrderEndpoints.GetOrderDtoAsync(id, db);
+                await using var readConn = await dataSource.OpenConnectionAsync();
+                var currentDto = await OrderEndpoints.GetOrderDtoAsync(id, readConn);
                 return Results.Ok(currentDto);
             }
 
-            var clientId = config["PayOS:ClientId"];
-            var apiKey = config["PayOS:ApiKey"];
-            var isLivePayOsConfigured = !string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(apiKey);
-
-            if (isLivePayOsConfigured)
+            long orderCode = (long)preCheck.order_code;
+            var statusResult = await payOsClient.CheckPaymentPaidAsync(orderCode);
+            if (!statusResult.IsPaid)
             {
-                // Query real payment status from payOS API
-                try
-                {
-                    using var http = new HttpClient();
-                    http.DefaultRequestHeaders.Add("x-client-id", clientId);
-                    http.DefaultRequestHeaders.Add("x-api-key", apiKey);
-                    http.DefaultRequestHeaders.Add("User-Agent", "GudMarket-App/1.0");
+                return Results.Json(
+                    new { message = statusResult.ErrorMessage ?? "Chưa xác nhận thanh toán" },
+                    statusCode: statusResult.ErrorStatusCode);
+            }
 
-                    var response = await http.GetAsync($"https://api-merchant.payos.vn/v2/payment-requests/{order.order_code}");
-                    if (response.IsSuccessStatusCode)
-                    {
-                        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-                        if (json.TryGetProperty("data", out var d))
-                        {
-                            var payOsStatus = d.TryGetProperty("status", out var st) ? st.GetString() : null;
-                            if (payOsStatus != "PAID")
-                            {
-                                return Results.BadRequest(new
-                                {
-                                    message = $"Hệ thống ngân hàng/payOS chưa ghi nhận thanh toán (Trạng thái hiện tại: {payOsStatus ?? "PENDING"}). Vui lòng hoàn tất chuyển khoản và thử lại!"
-                                });
-                            }
-                        }
-                    }
-                    else
-                    {
-                        var errText = await response.Content.ReadAsStringAsync();
-                        return Results.BadRequest(new
-                        {
-                            message = "Không thể kiểm tra trạng thái thanh toán từ payOS. Vui lòng thử lại sau giây lát!"
-                        });
-                    }
-                }
-                catch (Exception ex)
+            await using var conn = await dataSource.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+
+            var order = await conn.QuerySingleOrDefaultAsync<dynamic>(
+                @"SELECT id, product_id, buyer_id, order_code, amount, status FROM Orders WHERE id = @Id FOR UPDATE",
+                new { Id = id },
+                transaction: tx
+            );
+
+            if (order == null)
+            {
+                await tx.RollbackAsync();
+                return Results.NotFound(new { message = "Không tìm thấy đơn hàng" });
+            }
+
+            var currentStatus = (string)order.status;
+            if (currentStatus != "PENDING_PAYMENT" && currentStatus != "EXPIRED")
+            {
+                await tx.CommitAsync();
+                var currentDto = await OrderEndpoints.GetOrderDtoAsync(id, conn);
+                return Results.Ok(currentDto);
+            }
+
+            var orderId = (Guid)order.id;
+            var productId = (Guid)order.product_id;
+            var buyerId = (Guid)order.buyer_id;
+            var amount = (long)order.amount;
+            var providerTxId = $"PAYOS_SYNC_{orderCode}";
+
+            if (currentStatus == "EXPIRED")
+            {
+                var prodStatus = await conn.QuerySingleOrDefaultAsync<string?>(
+                    "SELECT status FROM Products WHERE id = @ProductId FOR UPDATE",
+                    new { ProductId = productId },
+                    transaction: tx
+                );
+
+                // Product was already bought/hidden by someone else -> credit buyer wallet instead of resurrecting order
+                if (prodStatus != "AVAILABLE")
                 {
-                    return Results.BadRequest(new
-                    {
-                        message = $"Lỗi kết nối tới cổng thanh toán payOS: {ex.Message}"
-                    });
+                    var lateTxId = $"PAYOS_SYNC_LATE_{orderCode}";
+                    await conn.ExecuteAsync(@"
+                        UPDATE Users
+                        SET balance = balance + @Amount,
+                            updated_at = NOW()
+                        WHERE id = @BuyerId
+                          AND NOT EXISTS (SELECT 1 FROM WalletTransactions WHERE provider_tx_id = @ProviderTxId);
+
+                        INSERT INTO WalletTransactions (
+                            user_id, order_id, provider_tx_id, type, amount,
+                            balance_after, locked_balance_after, description
+                        )
+                        SELECT
+                            @BuyerId,
+                            @Id,
+                            @ProviderTxId,
+                            'LATE_OR_OVERPAYMENT_CREDIT',
+                            @Amount,
+                            u.balance,
+                            u.locked_balance,
+                            'Hoàn tiền vào ví do đơn GM' || @OrderCode || ' đã hết hạn và sản phẩm không còn khả dụng'
+                        FROM Users u WHERE u.id = @BuyerId
+                        ON CONFLICT (provider_tx_id) DO NOTHING;",
+                        new { BuyerId = buyerId, Id = orderId, ProviderTxId = lateTxId, Amount = amount, OrderCode = orderCode },
+                        transaction: tx
+                    );
+
+                    await tx.CommitAsync();
+                    var expiredDto = await OrderEndpoints.GetOrderDtoAsync(id, conn);
+                    return Results.Ok(expiredDto);
                 }
             }
 
-            // Payment confirmed (either verified by payOS or in local simulation mode)
-            var providerTxId = $"SYNC_PAYOS_{order.order_code}_{DateTime.UtcNow.Ticks}";
-            await db.ExecuteAsync(@"
+            await conn.ExecuteAsync(@"
                 UPDATE Orders
                 SET status = 'ESCROW_HOLDING',
                     deadline_at = NOW() + INTERVAL '72 hours',
@@ -297,7 +343,7 @@ public static class PayOsEndpoints
                 UPDATE Products
                 SET status = 'RESERVED',
                     updated_at = NOW()
-                WHERE id = (SELECT product_id FROM Orders WHERE id = @Id);
+                WHERE id = @ProductId;
 
                 INSERT INTO WalletTransactions (
                     user_id, order_id, provider_tx_id, type, amount,
@@ -313,19 +359,25 @@ public static class PayOsEndpoints
                     u.locked_balance,
                     'Xác nhận thanh toán giữ hộ qua VietQR cho đơn GM' || @OrderCode
                 FROM Users u WHERE u.id = @BuyerId
-                ON CONFLICT (provider_tx_id) DO NOTHING;",
+                ON CONFLICT DO NOTHING;",
                 new
                 {
-                    Id = (Guid)order.id,
-                    BuyerId = (Guid)order.buyer_id,
+                    Id = orderId,
+                    ProductId = productId,
+                    BuyerId = buyerId,
                     ProviderTxId = providerTxId,
-                    Amount = (long)order.amount,
-                    OrderCode = (long)order.order_code
-                }
+                    Amount = amount,
+                    OrderCode = orderCode
+                },
+                transaction: tx
             );
 
-            var updated = await Backend.Features.Orders.OrderEndpoints.GetOrderDtoAsync(id, db);
+            await tx.CommitAsync();
+            var updated = await OrderEndpoints.GetOrderDtoAsync(id, conn);
             return Results.Ok(updated);
-        });
+        };
+
+        group.MapPost("/orders/{id:guid}/sync-payment", handleSyncPayment).RequireAuthorization();
+        app.MapPost("/api/orders/{id:guid}/sync-payment", handleSyncPayment).WithTags("Orders").RequireAuthorization();
     }
 }

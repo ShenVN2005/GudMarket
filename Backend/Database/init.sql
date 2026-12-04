@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS WalletTransactions (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_single_escrow_outcome ON WalletTransactions(order_id)
 WHERE type IN ('ESCROW_RELEASE', 'ESCROW_REFUND');
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_single_payos_in ON WalletTransactions(order_id)
+WHERE type = 'PAYOS_ESCROW_IN' AND order_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON WalletTransactions(user_id, created_at DESC);
 
 -- SEED DATA (Mật khẩu mặc định: '123456')

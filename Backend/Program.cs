@@ -12,6 +12,12 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
+using StackExchange.Redis;
+
+if (args.Contains("--self-check-payos"))
+{
+    Environment.Exit(PayOsClient.RunSelfCheck());
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +46,26 @@ var dataSource = new NpgsqlDataSourceBuilder(connectionString).Build();
 builder.Services.AddSingleton(dataSource);
 builder.Services.AddScoped<IDbConnection>(_ => dataSource.CreateConnection());
 
+// 1b. Redis Cache & ConnectionMultiplexer (optional in local fallback)
+var redisConnection = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrWhiteSpace(redisConnection))
+{
+    var redisOptions = ConfigurationOptions.Parse(redisConnection);
+    redisOptions.AbortOnConnectFail = false;
+
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+        ConnectionMultiplexer.Connect(redisOptions));
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.ConfigurationOptions = redisOptions;
+        options.InstanceName = "gudmarket:";
+    });
+}
+else
+{
+    builder.Services.AddDistributedMemoryCache();
+}
+
 // 2. JWT Authentication & Authorization
 var jwtSecret = builder.Configuration["Jwt:Secret"] ?? "REDACTED_JWT_SECRET";
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "GudMarket";
@@ -61,6 +87,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddHttpClient("PayOS", client =>
+{
+    client.BaseAddress = new Uri("https://api-merchant.payos.vn/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddScoped<PayOsClient>();
 builder.Services.AddHostedService<EscrowCronWorker>();
 
 // 3. CORS Policy for Frontend (Vite: http://localhost:5173)
@@ -187,6 +219,40 @@ app.MapGet("/api/health/db", async (IDbConnection db) =>
     }
 })
 .WithName("GetDbHealth");
+
+// 6b. Redis Health Check Endpoint
+app.MapGet("/api/health/redis", async (IServiceProvider services) =>
+{
+    var redis = services.GetService<IConnectionMultiplexer>();
+    if (redis == null || !redis.IsConnected)
+    {
+        return Results.Json(new
+        {
+            status = "unhealthy",
+            redis = redis == null ? "not_configured" : "disconnected"
+        }, statusCode: 503);
+    }
+
+    try
+    {
+        var latency = await redis.GetDatabase().PingAsync();
+        return Results.Ok(new
+        {
+            status = "healthy",
+            engine = "Redis 7",
+            latency_ms = Math.Round(latency.TotalMilliseconds, 2)
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new
+        {
+            status = "unhealthy",
+            error = ex.Message
+        }, statusCode: 503);
+    }
+})
+.WithName("GetRedisHealth");
 
 // 7. Feature Endpoints Mapping
 app.MapAuthEndpoints();
