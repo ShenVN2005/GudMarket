@@ -9,6 +9,7 @@ using Backend.Features.Orders;
 using Backend.Features.Payments;
 using Backend.Features.Products;
 using Backend.Features.Withdrawals;
+using Backend.Infrastructure;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
@@ -25,6 +26,12 @@ if (args.Contains("--self-check-payos"))
 if (args.Contains("--self-check-lockout"))
 {
     Environment.Exit(LoginLockoutService.RunSelfCheck());
+}
+if (args.Contains("--self-check-validation"))
+{
+    var r1 = InputValidator.RunSelfCheck();
+    var r2 = MediaStorageService.RunSelfCheck();
+    Environment.Exit(r1 == 0 && r2 == 0 ? 0 : 1);
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -109,6 +116,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<LoginLockoutService>();
+builder.Services.AddSingleton<MediaStorageService>();
 builder.Services.AddHttpClient("PayOS", client =>
 {
     client.BaseAddress = new Uri("https://api-merchant.payos.vn/");
@@ -208,7 +216,6 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -275,6 +282,19 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 
 app.UseCors("AllowFrontend");
 
@@ -305,10 +325,10 @@ app.MapGet("/api/health/db", async (IDbConnection db) =>
     }
     catch (Exception ex)
     {
+        app.Logger.LogError(ex, "Database health check failed");
         return Results.Json(new
         {
-            status = "unhealthy",
-            error = ex.Message
+            status = "unhealthy"
         }, statusCode: 503);
     }
 })
@@ -339,10 +359,10 @@ app.MapGet("/api/health/redis", async (IServiceProvider services) =>
     }
     catch (Exception ex)
     {
+        app.Logger.LogError(ex, "Redis health check failed");
         return Results.Json(new
         {
-            status = "unhealthy",
-            error = ex.Message
+            status = "unhealthy"
         }, statusCode: 503);
     }
 })
@@ -355,7 +375,5 @@ app.MapOrderEndpoints();
 app.MapPayOsEndpoints();
 app.MapDisputeEndpoints();
 app.MapWithdrawalEndpoints(app.Environment.IsDevelopment());
-
-app.MapControllers();
 
 app.Run();

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
+using Backend.Infrastructure;
 using Dapper;
 
 namespace Backend.Features.Products;
@@ -164,17 +165,35 @@ public static class ProductEndpoints
         group.MapPost("/", async (
             CreateProductRequest req,
             ClaimsPrincipal user,
-            IDbConnection db) =>
+            IDbConnection db,
+            IConfiguration config) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
                 return Results.Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.Title))
-                return Results.BadRequest(new { message = "Tiêu đề không được để trống" });
+            if (!InputValidator.IsValidLength(req.Title, 5, 200))
+                return Results.BadRequest(new { message = "Tiêu đề sản phẩm phải từ 5 đến 200 ký tự" });
 
-            if (req.Price < 2000)
-                return Results.BadRequest(new { message = "Giá bán tối thiểu là 2.000 đ" });
+            if (!InputValidator.IsValidLength(req.Description, 0, 5000))
+                return Results.BadRequest(new { message = "Mô tả sản phẩm tối đa 5000 ký tự" });
+
+            if (!InputValidator.IsValidLength(req.Location, 0, 128))
+                return Results.BadRequest(new { message = "Địa điểm tối đa 128 ký tự" });
+
+            if (req.Price < InputValidator.MinPrice || req.Price > InputValidator.MaxPrice)
+                return Results.BadRequest(new { message = $"Giá bán phải từ {InputValidator.MinPrice:N0} đ đến {InputValidator.MaxPrice:N0} đ" });
+
+            var category = string.IsNullOrWhiteSpace(req.Category) ? "tech" : req.Category.Trim();
+            if (!InputValidator.AllowedCategories.Contains(category))
+                return Results.BadRequest(new { message = "Danh mục sản phẩm không hợp lệ" });
+
+            var condition = string.IsNullOrWhiteSpace(req.Condition) ? "good" : req.Condition.Trim();
+            if (!InputValidator.AllowedConditions.Contains(condition))
+                return Results.BadRequest(new { message = "Tình trạng sản phẩm không hợp lệ" });
+
+            if (!InputValidator.ValidateMediaUrls(req.ImageUrls, config["Frontend:ApiPublicUrl"], out var imgErr))
+                return Results.BadRequest(new { message = imgErr });
 
             var role = user.FindFirstValue(ClaimTypes.Role);
             var initialStatus = role == "ADMIN" ? "AVAILABLE" : "PENDING_APPROVAL";
@@ -182,8 +201,6 @@ public static class ProductEndpoints
             var productId = Guid.NewGuid();
             var now = DateTime.UtcNow;
             var location = string.IsNullOrWhiteSpace(req.Location) ? "Toàn quốc" : req.Location.Trim();
-            var category = string.IsNullOrWhiteSpace(req.Category) ? "tech" : req.Category.Trim();
-            var condition = string.IsNullOrWhiteSpace(req.Condition) ? "good" : req.Condition.Trim();
             var imagesJson = JsonSerializer.Serialize(req.ImageUrls ?? new List<string>());
 
             await db.ExecuteAsync(@"

@@ -878,7 +878,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {/* Generated Dynamic VietQR Preview */}
             <div className="p-3 bg-zinc-50 border border-zinc-200/80 rounded-xl inline-block mx-auto">
               <img
-                src={`https://img.vietqr.io/image/vietcombank-${selectedQrWithdraw.accountNo}-compact2.png?amount=${selectedQrWithdraw.amount}&addInfo=GudMarket+RutTien+${selectedQrWithdraw.accountName}`}
+                src={`https://img.vietqr.io/image/vietcombank-${encodeURIComponent(selectedQrWithdraw.accountNo)}-compact2.png?amount=${selectedQrWithdraw.amount}&addInfo=GudMarket+RutTien+${encodeURIComponent(selectedQrWithdraw.accountName)}`}
                 alt="VietQR Payout"
                 className="w-48 h-48 mx-auto object-contain"
                 onError={(e) => {

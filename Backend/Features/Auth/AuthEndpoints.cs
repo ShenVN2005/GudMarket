@@ -2,6 +2,7 @@ using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Backend.Infrastructure;
 using Dapper;
 using Microsoft.IdentityModel.Tokens;
 
@@ -45,14 +46,14 @@ public static class AuthEndpoints
 
         group.MapPost("/register", async (RegisterRequest req, IDbConnection db, JwtSettings jwtSettings) =>
         {
-            if (string.IsNullOrWhiteSpace(req.Email) || !req.Email.Contains('@'))
+            if (!InputValidator.IsValidLength(req.Email, 3, 255) || !req.Email.Contains('@'))
                 return Results.BadRequest(new { message = "Email không hợp lệ" });
 
-            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 6)
-                return Results.BadRequest(new { message = "Mật khẩu tối thiểu 6 ký tự" });
+            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 6 || req.Password.Length > 128)
+                return Results.BadRequest(new { message = "Mật khẩu phải từ 6 đến 128 ký tự" });
 
-            if (string.IsNullOrWhiteSpace(req.FullName))
-                return Results.BadRequest(new { message = "Họ tên không được để trống" });
+            if (!InputValidator.IsValidLength(req.FullName, 2, 120))
+                return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
 
             var existing = await db.QuerySingleOrDefaultAsync<Guid?>(
                 "SELECT id FROM Users WHERE email = @Email",
@@ -229,14 +230,14 @@ public static class AuthEndpoints
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
 
-            if (string.IsNullOrWhiteSpace(req.Email) || !req.Email.Contains('@'))
+            if (!InputValidator.IsValidLength(req.Email, 3, 255) || !req.Email.Contains('@'))
                 return Results.BadRequest(new { message = "Email không hợp lệ" });
 
-            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 4)
-                return Results.BadRequest(new { message = "Mật khẩu tối thiểu 4 ký tự" });
+            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 4 || req.Password.Length > 128)
+                return Results.BadRequest(new { message = "Mật khẩu không hợp lệ" });
 
-            if (string.IsNullOrWhiteSpace(req.FullName))
-                return Results.BadRequest(new { message = "Họ tên không được để trống" });
+            if (!InputValidator.IsValidLength(req.FullName, 2, 120))
+                return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
 
             var role = req.Role?.ToUpperInvariant() == "ADMIN" ? "ADMIN" : "USER";
             var normalizedEmail = req.Email.Trim().ToLower();
@@ -262,9 +263,12 @@ public static class AuthEndpoints
         });
 
         // 3. Update User (Role, FullName, Password)
-        adminGroup.MapPatch("/{id:guid}", async (Guid id, AdminUpdateUserRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        adminGroup.MapPatch("/{id:guid}", async (Guid id, AdminUpdateUserRequest req, ClaimsPrincipal user, IDbConnection db, ILoggerFactory loggerFactory) =>
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
+
+            if (req.FullName != null && !InputValidator.IsValidLength(req.FullName, 2, 120))
+                return Results.BadRequest(new { message = "Họ tên phải từ 2 đến 120 ký tự" });
 
             var target = await db.QuerySingleOrDefaultAsync<dynamic>(
                 "SELECT id, email, role FROM Users WHERE id = @Id",
@@ -318,12 +322,13 @@ public static class AuthEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { message = $"Lỗi cập nhật người dùng: {ex.Message}" });
+                loggerFactory.CreateLogger("AuthEndpoints").LogError(ex, "Failed to update user {UserId}", id);
+                return Results.BadRequest(new { message = "Không thể cập nhật thông tin tài khoản" });
             }
         });
 
         // 4. Delete User (Cannot delete yourself, root admin, or users with active business data)
-        adminGroup.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db) =>
+        adminGroup.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, IDbConnection db, ILoggerFactory loggerFactory) =>
         {
             if (!user.IsInRole("ADMIN")) return Results.Forbid();
 
@@ -362,7 +367,8 @@ public static class AuthEndpoints
             }
             catch (Exception ex)
             {
-                return Results.BadRequest(new { message = $"Không thể xóa tài khoản do ràng buộc dữ liệu: {ex.Message}" });
+                loggerFactory.CreateLogger("AuthEndpoints").LogError(ex, "Failed to delete user {UserId}", id);
+                return Results.BadRequest(new { message = "Không thể xóa tài khoản do ràng buộc dữ liệu" });
             }
         });
     }

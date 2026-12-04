@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
+using Backend.Infrastructure;
 using Dapper;
 using Npgsql;
 
@@ -62,6 +63,15 @@ public static class OrderEndpoints
 
             if (string.IsNullOrWhiteSpace(req?.ProductId))
                 return Results.BadRequest(new { message = "Vui lòng cung cấp mã sản phẩm (productId)" });
+
+            if (!InputValidator.IsValidLength(req.RecipientName, 0, 255))
+                return Results.BadRequest(new { message = "Tên người nhận tối đa 255 ký tự" });
+
+            if (!InputValidator.IsValidLength(req.RecipientPhone, 0, 32))
+                return Results.BadRequest(new { message = "Số điện thoại người nhận tối đa 32 ký tự" });
+
+            if (!InputValidator.IsValidLength(req.ShippingAddress, 0, 500))
+                return Results.BadRequest(new { message = "Địa chỉ giao hàng tối đa 500 ký tự" });
 
             Guid prodGuid;
             var rawId = req.ProductId.Trim();
@@ -322,8 +332,8 @@ public static class OrderEndpoints
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
                 return Results.Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.TrackingCode))
-                return Results.BadRequest(new { message = "Vui lòng nhập mã vận đơn hợp lệ" });
+            if (!InputValidator.IsValidLength(req.TrackingCode, 1, 128))
+                return Results.BadRequest(new { message = "Mã vận đơn phải từ 1 đến 128 ký tự" });
 
             var affected = await db.ExecuteAsync(@"
                 UPDATE Orders
@@ -351,11 +361,15 @@ public static class OrderEndpoints
             Guid id,
             MarkDeliveredRequest? req,
             ClaimsPrincipal user,
-            IDbConnection db) =>
+            IDbConnection db,
+            IConfiguration config) =>
         {
             var userIdStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var currentUserId))
                 return Results.Unauthorized();
+
+            if (!InputValidator.ValidateMediaUrls(req?.EvidenceUrls, config["Frontend:ApiPublicUrl"], out var mediaErr))
+                return Results.BadRequest(new { message = mediaErr });
 
             var order = await db.QuerySingleOrDefaultAsync<dynamic>(
                 "SELECT id, buyer_id, seller_id, status FROM Orders WHERE id = @Id",

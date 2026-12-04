@@ -1,5 +1,6 @@
 using System.Data;
 using System.Security.Claims;
+using Backend.Infrastructure;
 using Dapper;
 
 namespace Backend.Features.Withdrawals;
@@ -20,11 +21,14 @@ public static class WithdrawalEndpoints
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
                 return Results.Unauthorized();
 
-            if (req.Amount <= 0)
-                return Results.BadRequest(new { message = "Số tiền rút phải lớn hơn 0" });
+            if (req.Amount < InputValidator.MinWithdraw || req.Amount > InputValidator.MaxWithdraw)
+                return Results.BadRequest(new { message = $"Số tiền rút phải từ {InputValidator.MinWithdraw:N0} đ đến {InputValidator.MaxWithdraw:N0} đ" });
 
-            if (string.IsNullOrWhiteSpace(req.BankName) || string.IsNullOrWhiteSpace(req.AccountNo) || string.IsNullOrWhiteSpace(req.AccountName))
-                return Results.BadRequest(new { message = "Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng" });
+            if (!InputValidator.IsValidLength(req.BankName, 2, 128) || !InputValidator.IsValidLength(req.AccountName, 2, 255))
+                return Results.BadRequest(new { message = "Tên ngân hàng hoặc chủ tài khoản không hợp lệ" });
+
+            if (!InputValidator.IsValidBankAccountNo(req.AccountNo))
+                return Results.BadRequest(new { message = "Số tài khoản ngân hàng chỉ gồm 6 đến 20 chữ số" });
 
             // Atomic CTE locking user balance and creating request
             var sql = @"
@@ -115,6 +119,9 @@ public static class WithdrawalEndpoints
             var newStatus = req.Status?.ToUpperInvariant();
             if (newStatus != "COMPLETED" && newStatus != "REJECTED")
                 return Results.BadRequest(new { message = "Trạng thái xử lý không hợp lệ (COMPLETED, REJECTED)" });
+
+            if (!InputValidator.IsValidLength(req.Note, 0, 500))
+                return Results.BadRequest(new { message = "Ghi chú xử lý tối đa 500 ký tự" });
 
             // Atomic CTE based on plan.md Section 4.3
             var sql = @"

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
+using Backend.Infrastructure;
 using Dapper;
 
 namespace Backend.Features.Disputes;
@@ -14,35 +15,13 @@ public static class DisputeEndpoints
     public static void MapDisputeEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Evidence & Product File Upload Endpoint
-        var handleUpload = async (IFormFile file, string? type, HttpContext ctx, IWebHostEnvironment env) =>
+        var handleUpload = async (IFormFile file, string? type, MediaStorageService mediaStorage) =>
         {
-            if (file == null || file.Length == 0)
-                return Results.BadRequest(new { message = "Vui lòng chọn file tải lên" });
+            var (result, error) = await mediaStorage.SaveLocalAsync(file, type);
+            if (result == null)
+                return Results.BadRequest(new { message = error ?? "Tải tệp lên thất bại" });
 
-            if (file.Length > 50 * 1024 * 1024)
-                return Results.BadRequest(new { message = "Kích thước file tối đa 50MB" });
-
-            var allowedExts = new[] { ".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".webm" };
-            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-            if (!allowedExts.Contains(ext))
-                return Results.BadRequest(new { message = "Định dạng file không hỗ trợ (.jpg, .png, .webp, .mp4, .mov, .webm)" });
-
-            var subfolder = type?.ToLowerInvariant() == "products" ? "products" : "evidence";
-            var uploadsDir = Path.Combine(env.ContentRootPath, "wwwroot", "uploads", subfolder);
-            if (!Directory.Exists(uploadsDir))
-                Directory.CreateDirectory(uploadsDir);
-
-            var fileName = $"{Guid.NewGuid():N}{ext}";
-            var filePath = Path.Combine(uploadsDir, fileName);
-
-            await using var stream = new FileStream(filePath, FileMode.Create);
-            await file.CopyToAsync(stream);
-
-            var baseUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
-            var fullUrl = $"{baseUrl}/uploads/{subfolder}/{fileName}";
-            var relativeUrl = $"/uploads/{subfolder}/{fileName}";
-
-            return Results.Ok(new { url = fullUrl, relativeUrl });
+            return Results.Ok(new { url = result.Url, relativeUrl = result.RelativeUrl });
         };
 
         app.MapPost("/api/uploads", handleUpload).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery().WithTags("Uploads");
@@ -52,14 +31,17 @@ public static class DisputeEndpoints
         var orderGroup = app.MapGroup("/api/orders").WithTags("Orders");
 
         // 2. Buyer Files Dispute during 48h Inspection Window
-        var handleDispute = async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        var handleDispute = async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db, IConfiguration config) =>
         {
             var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
                 return Results.Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.Reason))
-                return Results.BadRequest(new { message = "Vui lòng nhập lý do khiếu nại" });
+            if (!InputValidator.IsValidLength(req.Reason, 1, 2000))
+                return Results.BadRequest(new { message = "Lý do khiếu nại phải từ 1 đến 2000 ký tự" });
+
+            if (!InputValidator.ValidateMediaUrls(req.EvidenceUrls, config["Frontend:ApiPublicUrl"], out var mediaErr))
+                return Results.BadRequest(new { message = mediaErr });
 
             var evidenceJson = JsonSerializer.Serialize(req.EvidenceUrls ?? new List<string>());
 
@@ -74,7 +56,7 @@ public static class DisputeEndpoints
                   AND buyer_id = @BuyerId
                   AND status = 'DELIVERED'
                   AND (deadline_at IS NULL OR NOW() < deadline_at);",
-                new { Id = id, BuyerId = buyerId, req.Reason, EvidenceUrls = evidenceJson }
+                new { Id = id, BuyerId = buyerId, Reason = req.Reason.Trim(), EvidenceUrls = evidenceJson }
             );
 
             if (rows == 0)
@@ -92,8 +74,8 @@ public static class DisputeEndpoints
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var buyerId))
                 return Results.Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.ReturnTrackingCode))
-                return Results.BadRequest(new { message = "Vui lòng nhập mã vận đơn trả hàng" });
+            if (!InputValidator.IsValidLength(req.ReturnTrackingCode, 1, 128))
+                return Results.BadRequest(new { message = "Mã vận đơn trả hàng không hợp lệ (tối đa 128 ký tự)" });
 
             var rows = await db.ExecuteAsync(@"
                 UPDATE Orders
@@ -194,14 +176,17 @@ public static class DisputeEndpoints
         }).RequireAuthorization();
 
         // 6. Seller Disputes Returned Item (Damaged/Swapped)
-        orderGroup.MapPost("/{id:guid}/return-dispute", async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db) =>
+        orderGroup.MapPost("/{id:guid}/return-dispute", async (Guid id, DisputeRequest req, ClaimsPrincipal user, IDbConnection db, IConfiguration config) =>
         {
             var userIdStr = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var sellerId))
                 return Results.Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.Reason))
-                return Results.BadRequest(new { message = "Vui lòng nhập lý do kiện hàng trả bị lỗi/tráo đổi" });
+            if (!InputValidator.IsValidLength(req.Reason, 1, 2000))
+                return Results.BadRequest(new { message = "Lý do khiếu nại hàng trả phải từ 1 đến 2000 ký tự" });
+
+            if (!InputValidator.ValidateMediaUrls(req.EvidenceUrls, config["Frontend:ApiPublicUrl"], out var mediaErr))
+                return Results.BadRequest(new { message = mediaErr });
 
             var evidenceJson = JsonSerializer.Serialize(req.EvidenceUrls ?? new List<string>());
 
@@ -216,7 +201,7 @@ public static class DisputeEndpoints
                   AND seller_id = @SellerId
                   AND status = 'RETURN_DELIVERED'
                   AND (deadline_at IS NULL OR NOW() < deadline_at);",
-                new { Id = id, SellerId = sellerId, req.Reason, EvidenceUrls = evidenceJson }
+                new { Id = id, SellerId = sellerId, Reason = req.Reason.Trim(), EvidenceUrls = evidenceJson }
             );
 
             if (rows == 0)
@@ -236,6 +221,9 @@ public static class DisputeEndpoints
 
             var decision = req.Decision?.ToUpperInvariant();
             if (decision == "PAY_SELLER") decision = "RELEASE_SELLER";
+
+            if (!InputValidator.IsValidLength(req.Note, 0, 2000))
+                return Results.BadRequest(new { message = "Ghi chú phán quyết tối đa 2000 ký tự" });
 
             if (decision != "RELEASE_SELLER" && decision != "REFUND_BUYER" && decision != "REQUIRE_RETURN")
                 return Results.BadRequest(new { message = "Quyết định không hợp lệ (RELEASE_SELLER/PAY_SELLER, REFUND_BUYER, REQUIRE_RETURN)" });
