@@ -568,14 +568,17 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
           <div className="flex flex-col items-center gap-2.5">
             <div className="p-4 bg-white rounded-2xl border border-zinc-200/80 shadow-xs flex items-center justify-center">
-              <img
-                src={
-                  livePaymentInfo?.qrUrl ||
-                  `https://img.vietqr.io/image/970422-REDACTED_BANK_ACCOUNT-compact2.png?amount=${activeOrder.amount}&addInfo=GM${activeOrder.orderCode}&accountName=REDACTED_ACCOUNT_NAME`
-                }
-                alt="Mã VietQR thanh toán"
-                className="w-56 h-56 object-contain rounded-lg"
-              />
+              {livePaymentInfo?.qrUrl ? (
+                <img
+                  src={livePaymentInfo.qrUrl}
+                  alt="Mã VietQR thanh toán"
+                  className="w-56 h-56 object-contain rounded-lg"
+                />
+              ) : (
+                <div className="w-56 h-56 rounded-lg bg-zinc-50 flex items-center justify-center text-xs text-zinc-500 text-center px-4">
+                  Đang tạo mã VietQR thanh toán...
+                </div>
+              )}
             </div>
             <p className="text-xs text-zinc-500 text-center">
               Quét bằng ứng dụng ngân hàng bất kỳ (tự động điền STK &amp; số tiền)
@@ -586,19 +589,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             <div className="flex items-center justify-between gap-4 px-4 py-3">
               <dt className="text-zinc-500">Ngân hàng thụ hưởng</dt>
               <dd className="font-medium text-zinc-900">
-                {livePaymentInfo?.bankName || 'MBBank (Ngân hàng Quân Đội)'}
+                {livePaymentInfo?.bankName || 'Đang tải...'}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4 px-4 py-3">
               <dt className="text-zinc-500">Số tài khoản</dt>
               <dd className="flex items-center gap-2">
                 <span className="font-semibold text-zinc-900 tabular-nums">
-                  {livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT'}
+                  {livePaymentInfo?.accountNumber || '—'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(livePaymentInfo?.accountNumber || 'REDACTED_BANK_ACCOUNT', 'acc')}
-                  className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer"
+                  disabled={!livePaymentInfo?.accountNumber}
+                  onClick={() => livePaymentInfo?.accountNumber && copyToClipboard(livePaymentInfo.accountNumber, 'acc')}
+                  className="px-2 py-1 text-[11px] font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {copyFeedback === 'acc' ? 'Đã chép' : 'Sao chép'}
                 </button>
@@ -607,7 +611,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             <div className="flex items-center justify-between gap-4 px-4 py-3">
               <dt className="text-zinc-500">Chủ tài khoản</dt>
               <dd className="font-medium text-zinc-900">
-                {livePaymentInfo?.accountName || 'REDACTED_ACCOUNT_NAME'}
+                {livePaymentInfo?.accountName || 'Đang tải...'}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4 px-4 py-3">
