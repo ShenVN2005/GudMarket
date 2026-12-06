@@ -146,6 +146,33 @@ WHERE type = 'PAYOS_ESCROW_IN' AND order_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON WalletTransactions(user_id, created_at DESC);
 
+-- 8. REALTIME CHAT (Hội thoại 1-1 theo sản phẩm & Tin nhắn)
+CREATE TABLE IF NOT EXISTS Conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    product_id UUID NOT NULL REFERENCES Products(id) ON DELETE CASCADE,
+    buyer_id UUID NOT NULL REFERENCES Users(id),
+    seller_id UUID NOT NULL REFERENCES Users(id),
+    last_message_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_conversations_product_buyer UNIQUE (product_id, buyer_id),
+    CONSTRAINT chk_chat_buyer_not_seller CHECK (buyer_id <> seller_id)
+);
+CREATE INDEX IF NOT EXISTS idx_conversations_buyer ON Conversations(buyer_id, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversations_seller ON Conversations(seller_id, last_message_at DESC);
+
+CREATE TABLE IF NOT EXISTS Messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id UUID NOT NULL REFERENCES Conversations(id) ON DELETE CASCADE,
+    sender_id UUID NOT NULL REFERENCES Users(id),
+    content TEXT NOT NULL DEFAULT '',
+    image_url TEXT,
+    read_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_message_has_body CHECK (length(trim(content)) > 0 OR image_url IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation ON Messages(conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_unread ON Messages(conversation_id, sender_id) WHERE read_at IS NULL;
+
 -- SEED DATA (Mật khẩu mặc định: '123456')
 -- BCrypt hash của '123456': $2a$11$N.vX7n0R9y7jB2L2b.zOeeJ5z0LdGv6h.vW7I0A4d.mZgCq1l2K2a
 INSERT INTO Users (id, email, password_hash, full_name, role, balance, locked_balance)

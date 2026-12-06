@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Backend.Features.Auth;
+using Backend.Features.Chat;
 using Backend.Features.Disputes;
 using Backend.Features.Favorites;
 using Backend.Features.Orders;
@@ -98,6 +99,17 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 
+// 1c. SignalR + Redis Backplane
+var signalRBuilder = builder.Services.AddSignalR();
+if (!string.IsNullOrWhiteSpace(redisConnection))
+{
+    signalRBuilder.AddStackExchangeRedis(redisConnection, options =>
+    {
+        options.Configuration.ChannelPrefix = RedisChannel.Literal("gudmarket:signalr");
+        options.Configuration.AbortOnConnectFail = false;
+    });
+}
+
 // 2. JWT Authentication & Authorization
 var jwtSecret = builder.Configuration["Jwt:Secret"];
 var usedEphemeralJwtSecret = false;
@@ -133,6 +145,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = ctx =>
+            {
+                var accessToken = ctx.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    ctx.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
+                {
+                    ctx.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async ctx =>
             {
                 var redis = ctx.HttpContext.RequestServices.GetService<IConnectionMultiplexer>();
@@ -214,6 +236,9 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy("write", ctx =>
         CreateRedisPartition(ctx, $"write:{GetUserOrIpPartitionKey(ctx)}", 20, 60));
+
+    options.AddPolicy("chat", ctx =>
+        CreateRedisPartition(ctx, $"chat:{GetUserOrIpPartitionKey(ctx)}", 30, 60));
 });
 
 // 3. CORS Policy for Frontend
@@ -399,6 +424,8 @@ app.MapPayOsEndpoints();
 app.MapDisputeEndpoints();
 app.MapFavoriteEndpoints();
 app.MapReviewEndpoints();
+app.MapChatEndpoints();
+app.MapHub<ChatHub>("/hubs/chat");
 app.MapWithdrawalEndpoints(app.Environment.IsDevelopment());
 
 app.Run();

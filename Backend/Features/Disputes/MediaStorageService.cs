@@ -95,7 +95,12 @@ public sealed class MediaStorageService
             : ext;
 
         // shortcut: local disk upload fallback stays active until ObjectStorage ENV vars (R2/S3/MinIO) are configured
-        var subfolder = string.Equals(type, "products", StringComparison.OrdinalIgnoreCase) ? "products" : "evidence";
+        var subfolder = type?.ToLowerInvariant() switch
+        {
+            "products" => "products",
+            "chat" => "chat",
+            _ => "evidence"
+        };
         var uploadsDir = Path.Combine(_env.ContentRootPath, "wwwroot", "uploads", subfolder);
         if (!Directory.Exists(uploadsDir))
             Directory.CreateDirectory(uploadsDir);

@@ -9,6 +9,41 @@ export interface PagedResult<T> {
   hasMore: boolean;
 }
 
+export interface ChatConversation {
+  id: string;
+  productId: string;
+  productTitle: string;
+  productPrice: number;
+  productImageUrl?: string | null;
+  productStatus: ProductStatus;
+  buyerId: string;
+  buyerName: string;
+  sellerId: string;
+  sellerName: string;
+  otherUserId: string;
+  otherUserName: string;
+  lastMessagePreview?: string | null;
+  lastMessageAt: string;
+  unreadCount: number;
+  activeOrderId?: string | null;
+  activeOrderStatus?: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  content: string;
+  imageUrl?: string | null;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface ChatMessagesResponse {
+  items: ChatMessage[];
+  hasMore: boolean;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -284,6 +319,41 @@ export interface SellerReviewsResponse {
   page: number;
   pageSize: number;
   totalCount: number;
+  hasMore: boolean;
+}
+
+export interface ChatConversation {
+  id: string;
+  productId: string;
+  productTitle: string;
+  productPrice: number;
+  productImageUrl?: string | null;
+  productStatus: ProductStatus;
+  buyerId: string;
+  buyerName: string;
+  sellerId: string;
+  sellerName: string;
+  otherUserId: string;
+  otherUserName: string;
+  lastMessagePreview?: string | null;
+  lastMessageAt: string;
+  unreadCount: number;
+  activeOrderId?: string | null;
+  activeOrderStatus?: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  content: string;
+  imageUrl?: string | null;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface ChatMessagesResponse {
+  items: ChatMessage[];
   hasMore: boolean;
 }
 

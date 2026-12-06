@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Play, Heart, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Play, Heart, Star, MessageCircle } from 'lucide-react';
 import type { Product, User, SellerReviewsResponse } from '../api/types';
 import { formatCurrency, PRODUCT_STATUS_LABELS } from '../api/types';
 import { apiClient } from '../api/client';
@@ -22,6 +22,7 @@ interface ProductDetailViewProps {
   onBack: () => void;
   onSelectCategory: (category: string) => void;
   onBuyProduct: (product: Product) => void;
+  onChatWithSeller?: (product: Product) => void;
   onOpenMyListings: () => void;
 }
 
@@ -34,6 +35,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onBack,
   onSelectCategory,
   onBuyProduct,
+  onChatWithSeller,
   onOpenMyListings,
 }) => {
   const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null);
@@ -444,15 +446,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
 
             {/* Primary Action */}
-            {!isAvailable ? (
-              <button
-                type="button"
-                disabled
-                className="w-full h-11 px-4 rounded-lg bg-zinc-100 text-zinc-500 border border-zinc-200 text-sm font-medium cursor-not-allowed"
-              >
-                Sản phẩm đang được giao dịch hoặc đã bán
-              </button>
-            ) : isOwner ? (
+            {isOwner ? (
               <div className="rounded-lg bg-zinc-50 border border-zinc-200/80 p-3 space-y-2">
                 <p className="text-xs font-medium text-zinc-700">Đây là tin đăng của bạn</p>
                 <button
@@ -464,13 +458,35 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => onBuyProduct(product)}
-                className="w-full h-11 px-5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
-              >
-                Mua với thanh toán đảm bảo
-              </button>
+              <div className="space-y-2">
+                {!isAvailable ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full h-11 px-4 rounded-lg bg-zinc-100 text-zinc-500 border border-zinc-200 text-sm font-medium cursor-not-allowed"
+                  >
+                    Sản phẩm đang được giao dịch hoặc đã bán
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onBuyProduct(product)}
+                    className="w-full h-11 px-5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+                  >
+                    Mua với thanh toán đảm bảo
+                  </button>
+                )}
+                {onChatWithSeller && (
+                  <button
+                    type="button"
+                    onClick={() => onChatWithSeller(product)}
+                    className="w-full h-10 px-4 rounded-lg border border-emerald-700/30 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Chat với người bán</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </aside>

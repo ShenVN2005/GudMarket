@@ -11,9 +11,13 @@ import type {
   MyReviewsResponse,
   SellerReview,
   SellerReviewsResponse,
+  ChatConversation,
+  ChatMessage,
+  ChatMessagesResponse,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api';
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, '');
 const TOKEN_KEY = 'gudmarket_token';
 const REFRESH_TOKEN_KEY = 'gudmarket_refresh_token';
 
@@ -41,6 +45,13 @@ export function setRefreshToken(token: string | null): void {
   } else {
     sessionStorage.removeItem(REFRESH_TOKEN_KEY);
   }
+}
+
+export async function ensureFreshAccessToken(): Promise<string> {
+  const token = getAuthToken();
+  if (token) return token;
+  const refreshed = await tryRefreshSession();
+  return refreshed ? getAuthToken() || '' : '';
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -277,7 +288,7 @@ export const apiClient = {
   },
 
   // 4. Disputes & Returns
-  uploadFile(file: File, type: 'evidence' | 'products' = 'evidence') {
+  uploadFile(file: File, type: 'evidence' | 'products' | 'chat' = 'evidence') {
     const formData = new FormData();
     formData.append('file', file);
     return request<{ url: string; relativeUrl: string }>(`/uploads?type=${type}`, {
@@ -416,5 +427,36 @@ export const apiClient = {
 
   getSellerReviews(sellerId: string, page = 1, pageSize = 10) {
     return request<SellerReviewsResponse>(`/sellers/${sellerId}/reviews?page=${page}&pageSize=${pageSize}`);
+  },
+
+  // 9. Realtime Chat (Buyer <-> Seller theo sản phẩm)
+  startConversation(productId: string) {
+    return request<ChatConversation>('/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ productId }),
+    });
+  },
+
+  getConversations() {
+    return request<ChatConversation[]>('/chat/conversations');
+  },
+
+  getConversationMessages(conversationId: string, before?: string, limit = 50) {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (before) query.set('before', before);
+    return request<ChatMessagesResponse>(`/chat/conversations/${conversationId}/messages?${query.toString()}`);
+  },
+
+  sendChatMessage(conversationId: string, data: { content?: string; imageUrl?: string }) {
+    return request<ChatMessage>(`/chat/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  markConversationRead(conversationId: string) {
+    return request<{ markedCount: number }>(`/chat/conversations/${conversationId}/read`, {
+      method: 'POST',
+    });
   },
 };

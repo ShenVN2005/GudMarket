@@ -4,6 +4,7 @@ import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { Navbar } from './components/Navbar';
 import { CreateListingModal } from './components/CreateListingModal';
 import { DisputeModal } from './components/DisputeModal';
+import { ChatDock } from './components/ChatDock';
 import { MarketplaceView } from './pages/MarketplaceView';
 import { MyListingsView } from './pages/MyListingsView';
 import { OrdersView } from './pages/OrdersView';
@@ -57,6 +58,7 @@ export function App() {
   const [maxPrice, setMaxPrice] = useState<number | null>(() => parseLocation().filters.maxPrice);
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>(() => parseLocation().filters.sortBy);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
+  const [chatRequest, setChatRequest] = useState<{ productId: string; nonce: number } | null>(null);
 
   const currentUserRef = useRef<User | null>(currentUser);
   const lastFocusRefreshRef = useRef<number>(0);
@@ -611,6 +613,14 @@ export function App() {
               navigateTo(qs ? `/?${qs}` : '/');
             }}
             onBuyProduct={handleBuyProduct}
+            onChatWithSeller={(product) => {
+              if (!currentUser) {
+                const targetPath = buildProductPath(product);
+                navigateTo(`/dang-nhap?redirect=${encodeURIComponent(targetPath)}`);
+                return;
+              }
+              setChatRequest({ productId: product.id, nonce: Date.now() });
+            }}
             onOpenMyListings={() => navigateView('MY_LISTINGS')}
           />
         ) : currentView === 'CHECKOUT' && activeProductId && currentUser ? (
@@ -740,6 +750,13 @@ export function App() {
         isOpen={!!disputeModalOrder}
         onClose={() => setDisputeModalOrder(null)}
         onSubmitDispute={handleSubmitDispute}
+      />
+
+      <ChatDock
+        key={currentUser?.id || 'guest'}
+        currentUser={currentUser}
+        openProductRequest={chatRequest}
+        onBuyProductById={(productId) => navigateTo(`/thanh-toan/${productId}`)}
       />
 
       <SiteFooter
