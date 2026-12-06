@@ -648,11 +648,13 @@ export function App() {
             onEnterFilterCategory={(catId) => {
               setIsFilterPage(true);
               setActiveCategory(catId);
+              window.scrollTo(0, 0);
             }}
             onSelectCategory={setActiveCategory}
             onEnterFilterCondition={(condId) => {
               setIsFilterPage(true);
               setSelectedConditions([condId]);
+              window.scrollTo(0, 0);
             }}
             onSetConditions={setSelectedConditions}
             onSelectLocation={(loc) => {
@@ -667,6 +669,10 @@ export function App() {
             onResetFilters={resetFilters}
             onGoHome={goHome}
             onOpenSell={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
+            onEnterFilterBrowse={() => {
+              setIsFilterPage(true);
+              window.scrollTo(0, 0);
+            }}
           />
         )}
       </main>

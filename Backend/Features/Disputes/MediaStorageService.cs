@@ -23,19 +23,38 @@ public sealed class MediaStorageService
         _config = config;
     }
 
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".webp"
+    };
+
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".mov", ".webm"
+    };
+
     public static bool IsAllowedExtension(string? ext) =>
         !string.IsNullOrEmpty(ext) && AllowedExtensions.Contains(ext);
+
+    public static string? DetectSafeImageExtension(ReadOnlySpan<byte> header)
+    {
+        if (header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
+            return ".jpg";
+        if (header.Length >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+            return ".png";
+        if (header.Length >= 12 && header[..4].SequenceEqual("RIFF"u8) && header[8..12].SequenceEqual("WEBP"u8))
+            return ".webp";
+        return null;
+    }
 
     public static bool HasValidMagicBytes(ReadOnlySpan<byte> header, string ext)
     {
         var normalized = ext.ToLowerInvariant();
+        if (ImageExtensions.Contains(normalized))
+            return DetectSafeImageExtension(header) != null;
+
         return normalized switch
         {
-            ".jpg" or ".jpeg" => header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
-            ".png" => header.Length >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
-            ".webp" => header.Length >= 12
-                && header[..4].SequenceEqual("RIFF"u8)
-                && header[8..12].SequenceEqual("WEBP"u8),
             ".mp4" => header.Length >= 8 && header[4..8].SequenceEqual("ftyp"u8),
             ".mov" => header.Length >= 8 && (
                 header[4..8].SequenceEqual("ftyp"u8) ||
@@ -70,13 +89,18 @@ public sealed class MediaStorageService
         if (!HasValidMagicBytes(header.AsSpan(0, bytesRead), ext))
             return (null, "Nội dung tệp không khớp với định dạng ảnh/video cho phép");
 
+        // Save images using their actual detected format extension (e.g. WebP saved as .jpg -> .webp)
+        var targetExt = ImageExtensions.Contains(ext)
+            ? (DetectSafeImageExtension(header.AsSpan(0, bytesRead)) ?? ext)
+            : ext;
+
         // shortcut: local disk upload fallback stays active until ObjectStorage ENV vars (R2/S3/MinIO) are configured
         var subfolder = string.Equals(type, "products", StringComparison.OrdinalIgnoreCase) ? "products" : "evidence";
         var uploadsDir = Path.Combine(_env.ContentRootPath, "wwwroot", "uploads", subfolder);
         if (!Directory.Exists(uploadsDir))
             Directory.CreateDirectory(uploadsDir);
 
-        var fileName = $"{Guid.NewGuid():N}{ext}";
+        var fileName = $"{Guid.NewGuid():N}{targetExt}";
         var filePath = Path.Combine(uploadsDir, fileName);
 
         await using (var outStream = new FileStream(filePath, FileMode.Create))
@@ -179,6 +203,8 @@ public sealed class MediaStorageService
             throw new Exception("Self-check failed: valid WebM rejected.");
         if (HasValidMagicBytes("<html>hello</html>"u8, ".jpg"))
             throw new Exception("Self-check failed: HTML disguised as .jpg was accepted.");
+        if (DetectSafeImageExtension("RIFF\x00\x00\x00\x00WEBP"u8) != ".webp" || !HasValidMagicBytes("RIFF\x00\x00\x00\x00WEBP"u8, ".jpg"))
+            throw new Exception("Self-check failed: WebP saved as .jpg should be accepted and normalized to .webp.");
 
         var presigned = CreateSigV4PresignedUrl(
             "https://r2.example.com", "gudmarket", "products/test.jpg", "auto",

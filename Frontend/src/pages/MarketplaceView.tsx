@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ShieldCheck, Wallet, Flame, Armchair, Zap, Plus } from 'lucide-react';
+import { ShieldCheck, Wallet, Flame, Armchair, Zap, Plus, Laptop, CookingPot, Shirt, Camera } from 'lucide-react';
 import type { Product } from '../api/types';
 import { formatCurrency } from '../api/types';
 import { removeVietnameseTones } from '../constants/locations';
@@ -31,6 +31,7 @@ interface MarketplaceViewProps {
   onResetFilters: () => void;
   onGoHome: () => void;
   onOpenSell: () => void;
+  onEnterFilterBrowse: () => void;
 }
 
 const HOME_CATEGORY_TILES = [
@@ -94,8 +95,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   onResetFilters,
   onGoHome,
   onOpenSell,
+  onEnterFilterBrowse,
 }) => {
   const [heroSlide, setHeroSlide] = useState(0);
+  const [homeCategory, setHomeCategory] = useState<string>('all');
+  const [homeFeedTab, setHomeFeedTab] = useState<'for_you' | 'newest'>('for_you');
   const committedKey = `${minPrice ?? ''}:${maxPrice ?? ''}`;
   const [draftPrice, setDraftPrice] = useState<{ key: string; min: string; max: string }>({
     key: committedKey,
@@ -205,6 +209,49 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       });
   }, [products, searchTerm, activeCategory, selectedLocation, selectedConditions, minPrice, maxPrice, sortBy]);
 
+  const homeFeedProducts = useMemo(() => {
+    const base = availableProducts.filter(
+      (p) => homeCategory === 'all' || (p.category || 'tech') === homeCategory
+    );
+
+    if (homeFeedTab === 'newest') {
+      return [...base]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 12);
+    }
+
+    // "Dành cho bạn": prioritize like_new items and interleave categories for variety
+    const buckets = new Map<string, Product[]>();
+    for (const item of [...base].sort((a, b) => {
+      const aLikeNew = (a.condition || 'good') === 'like_new' ? 1 : 0;
+      const bLikeNew = (b.condition || 'good') === 'like_new' ? 1 : 0;
+      if (aLikeNew !== bLikeNew) return bLikeNew - aLikeNew;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    })) {
+      const cat = item.category || 'tech';
+      const list = buckets.get(cat) ?? [];
+      list.push(item);
+      buckets.set(cat, list);
+    }
+
+    const mixed: Product[] = [];
+    const queues = Array.from(buckets.values());
+    let round = 0;
+    while (mixed.length < 12) {
+      let added = false;
+      for (const q of queues) {
+        if (round < q.length) {
+          mixed.push(q[round]);
+          added = true;
+          if (mixed.length >= 12) break;
+        }
+      }
+      if (!added) break;
+      round += 1;
+    }
+    return mixed;
+  }, [availableProducts, homeCategory, homeFeedTab]);
+
   const applyPriceInputs = () => {
     const cleanMin = minPriceInput.replace(/\D/g, '');
     const cleanMax = maxPriceInput.replace(/\D/g, '');
@@ -238,7 +285,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     ? 'Lọc sản phẩm'
     : 'Tất cả sản phẩm';
 
-  const renderCatalogBody = (gridClassName: string, skeletonCount: number) => {
+  const renderCatalogBody = (
+    gridClassName: string,
+    skeletonCount: number,
+    itemsToRender: Product[] = filteredProducts
+  ) => {
     if (isLoadingProducts && products.length === 0) {
       return (
         <div aria-busy="true" aria-label="Đang tải danh sách sản phẩm" className={gridClassName}>
@@ -257,7 +308,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       );
     }
 
-    if (filteredProducts.length === 0) {
+    if (itemsToRender.length === 0) {
       return (
         <div role="status" className="bg-white rounded-xl border border-zinc-200/80 py-12 px-4 text-center space-y-3">
           <div className="w-11 h-11 mx-auto rounded-full bg-zinc-100 text-zinc-400 flex items-center justify-center">
@@ -290,7 +341,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
     return (
       <div id="catalog-listing" className={gridClassName}>
-        {filteredProducts.map((p) => (
+        {itemsToRender.map((p) => (
           <ProductCard key={p.id} product={p} onSelect={onSelectProduct} />
         ))}
       </div>
@@ -443,27 +494,23 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           {/* Block 2: Explore by Category Strip (5 main categories) */}
           <section aria-label="Khám phá theo danh mục">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {HOME_CATEGORY_TILES.map((cat) => {
-                const count = availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => onEnterFilterCategory(cat.id)}
-                    className="group bg-white shadow-sm ring-1 ring-zinc-900/[0.04] hover:shadow-md hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 transition-[box-shadow,transform] duration-200 rounded-xl p-3 min-h-[60px] text-left flex items-center gap-3 cursor-pointer"
-                  >
-                    <span className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${cat.iconBgClass}`}>
-                      <svg width="18" height="18" fill="none" viewBox="0 0 24 24" strokeWidth="1.9" stroke="currentColor" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d={cat.iconPath} />
-                      </svg>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold text-zinc-900 leading-snug line-clamp-2 sm:line-clamp-1 group-hover:text-emerald-800 transition-colors">{cat.name}</span>
-                      <span className="block text-[11px] text-zinc-500 tabular-nums">{count} sản phẩm</span>
-                    </span>
-                  </button>
-                );
-              })}
+              {HOME_CATEGORY_TILES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => onEnterFilterCategory(cat.id)}
+                  className="group bg-white shadow-sm ring-1 ring-zinc-900/[0.04] hover:shadow-md hover:-translate-y-0.5 motion-reduce:hover:translate-y-0 transition-[box-shadow,transform] duration-200 rounded-xl p-3 min-h-[56px] text-left flex items-center gap-3 cursor-pointer"
+                >
+                  <span className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${cat.iconBgClass}`}>
+                    <svg width="18" height="18" fill="none" viewBox="0 0 24 24" strokeWidth="1.9" stroke="currentColor" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d={cat.iconPath} />
+                    </svg>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold text-zinc-900 leading-snug line-clamp-2 sm:line-clamp-1 group-hover:text-emerald-800 transition-colors">{cat.name}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           </section>
         </div>
@@ -503,79 +550,110 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             </section>
           )}
 
-          {/* Section 2: Recent Listings Full-Width 5-Col Grid + Horizontal Quick Filter */}
-          <section aria-label="Tin mới đăng gần đây" className="space-y-3.5">
-            <div className="pb-3 border-b border-zinc-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2.5">
-                <h1 className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight">
-                  Tin mới đăng gần đây
-                </h1>
-                <span className="text-xs text-zinc-500 tabular-nums">{filteredProducts.length} sản phẩm</span>
+          {/* Section 2: Recent Listings split into Box 1 (Big Category Box) + Box 2 (For You / Newest 12 items + Xem thêm) */}
+          <section aria-label="Tin mới đăng gần đây" className="space-y-4">
+            {/* Hộp 1: Danh mục sản phẩm (kiểu icon dọc to rõ) */}
+            <div className="bg-white rounded-2xl border border-zinc-200/80 shadow-xs p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-base sm:text-lg font-bold text-zinc-900 tracking-tight">
+                  Khám phá danh mục
+                </h2>
+                {homeCategory !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setHomeCategory('all')}
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
+                  >
+                    Hiển thị tất cả
+                  </button>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-zinc-500 font-medium hidden sm:inline">Lọc nhanh:</span>
-                <div className="w-40 sm:w-44">
-                  <SearchableLocationSelect
-                    id="location-filter-home"
-                    value={selectedLocation}
-                    onChange={onSelectLocation}
-                    includeAll
-                    placeholder="Toàn quốc"
-                  />
-                </div>
-
-                <div role="group" aria-label="Lọc nhanh tình trạng" className="flex items-center gap-1.5 flex-wrap">
-                  {[
-                    { id: 'all', label: 'Tất cả', active: selectedConditions.length === 0, onClick: () => onSetConditions([]) },
-                    {
-                      id: 'like_new',
-                      label: 'Còn như mới',
-                      active: selectedConditions.length === 1 && selectedConditions[0] === 'like_new',
-                      onClick: () => onEnterFilterCondition('like_new'),
-                    },
-                    {
-                      id: 'good',
-                      label: 'Đang dùng tốt',
-                      active: selectedConditions.length === 1 && selectedConditions[0] === 'good',
-                      onClick: () => onEnterFilterCondition('good'),
-                    },
-                  ].map((pill) => (
+              <div role="tablist" aria-label="Danh mục sản phẩm" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                {HOME_CATEGORY_TILES.map((cat) => {
+                  const active = homeCategory === cat.id;
+                  const Icon =
+                    cat.id === 'tech'
+                      ? Laptop
+                      : cat.id === 'furniture'
+                      ? Armchair
+                      : cat.id === 'kitchen'
+                      ? CookingPot
+                      : cat.id === 'fashion'
+                      ? Shirt
+                      : Camera;
+                  return (
                     <button
-                      key={pill.id}
+                      key={cat.id}
                       type="button"
-                      aria-pressed={pill.active}
-                      onClick={pill.onClick}
-                      className={`h-9 px-3 rounded-lg font-medium transition-colors cursor-pointer ${
-                        pill.active
-                          ? 'bg-zinc-900 text-white'
-                          : 'bg-white border border-zinc-200/90 hover:border-zinc-300 text-zinc-700'
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setHomeCategory(active ? 'all' : cat.id)}
+                      className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-50/90 ring-2 ring-emerald-600 shadow-xs'
+                          : 'bg-zinc-50/70 hover:bg-zinc-100/80 ring-1 ring-zinc-200/70 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0'
                       }`}
                     >
-                      {pill.label}
+                      <span
+                        className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center shadow-2xs transition-transform group-hover:scale-105 ${cat.iconBgClass}`}
+                      >
+                        <Icon className="w-8 h-8 sm:w-10 sm:h-10" strokeWidth={1.8} aria-hidden="true" />
+                      </span>
+                      <span className="block text-sm font-semibold leading-snug">
+                        {cat.name}
+                      </span>
                     </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1.5 ml-auto lg:ml-1">
-                  <label htmlFor="sort-by" className="text-zinc-500 font-medium hidden sm:inline">
-                    Sắp xếp theo:
-                  </label>
-                  <select
-                    id="sort-by"
-                    value={sortBy}
-                    onChange={(e) => onSortChange(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
-                    className="h-9 bg-white border border-zinc-200/90 hover:border-zinc-300 rounded-lg px-2.5 text-xs font-medium text-zinc-800 cursor-pointer transition-colors"
-                  >
-                    <option value="newest">Mới đăng gần nhất</option>
-                    <option value="price_asc">Giá thấp đến cao</option>
-                    <option value="price_desc">Giá cao đến thấp</option>
-                  </select>
-                </div>
+                  );
+                })}
               </div>
             </div>
 
-            {renderCatalogBody('grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4', 10)}
+            {/* Hộp 2: Dành cho bạn / Mới nhất (bên trái, cỡ chữ lớn) + 12 sản phẩm + Xem thêm ngay dưới */}
+            <div className="bg-white rounded-2xl border border-zinc-200/80 shadow-xs p-4 sm:p-5 space-y-4">
+              <div role="tablist" aria-label="Chế độ hiển thị tin đăng" className="flex items-center justify-start gap-6 border-b border-zinc-200/80">
+                {[
+                  { id: 'for_you' as const, label: 'Dành cho bạn' },
+                  { id: 'newest' as const, label: 'Mới nhất' },
+                ].map((tab) => {
+                  const active = homeFeedTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setHomeFeedTab(tab.id)}
+                      className={`pb-3 px-1 text-base sm:text-lg font-bold border-b-2 -mb-px transition-colors cursor-pointer ${
+                        active
+                          ? 'border-emerald-700 text-emerald-800'
+                          : 'border-transparent text-zinc-500 hover:text-zinc-900'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {renderCatalogBody('grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4', 8, homeFeedProducts)}
+
+              <div className="pt-1 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (homeCategory !== 'all') {
+                      onEnterFilterCategory(homeCategory);
+                    } else {
+                      onEnterFilterBrowse();
+                    }
+                  }}
+                  className="h-10 px-6 rounded-xl bg-zinc-50 border border-zinc-200/90 hover:border-zinc-300 hover:bg-zinc-100 text-sm font-semibold text-zinc-800 shadow-2xs transition-colors cursor-pointer"
+                >
+                  Xem thêm
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       ) : (
@@ -633,35 +711,32 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           </section>
 
           {/* Desktop 2-Column E-Commerce Layout (Left Filter Sidebar + Right Product Grid) */}
-          <div className="grid grid-cols-1 md:grid-cols-[210px_minmax(0,1fr)] lg:grid-cols-[235px_minmax(0,1fr)] gap-5 lg:gap-6 items-start md:min-h-[calc(100vh-6rem)]">
+          <div className="grid grid-cols-1 md:grid-cols-[230px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] gap-5 lg:gap-6 items-start md:min-h-[calc(100vh-6rem)]">
             {/* LEFT SIDEBAR FILTER (Desktop >= md, sticky until the footer reaches it) */}
             <div className="hidden md:block self-stretch">
               <aside
                 aria-label="Bộ lọc sản phẩm"
-                className="[@media(min-height:700px)]:sticky top-24 bg-white p-3.5 rounded-xl shadow-sm space-y-3 text-xs z-20"
+                className="[@media(min-height:700px)]:sticky top-24 bg-white p-4 rounded-xl shadow-sm space-y-4 text-sm z-20"
               >
                 {/* Categories */}
                 <div>
-                  <h2 className="text-xs font-bold text-zinc-900 mb-1.5">Danh mục liên quan</h2>
-                  <ul className="space-y-0.5">
+                  <h2 className="text-sm font-bold text-zinc-900 mb-2">Danh mục liên quan</h2>
+                  <ul className="space-y-1">
                     {CATALOG_CATEGORIES.map((cat) => {
                       const active = activeCategory === cat.id;
-                      const count =
-                        cat.id === 'all'
-                          ? availableProducts.length
-                          : availableProducts.filter((p) => (p.category || 'tech') === cat.id).length;
                       return (
                         <li key={cat.id}>
                           <button
                             type="button"
                             aria-pressed={active}
                             onClick={() => onSelectCategory(cat.id)}
-                            className={`w-full py-0.5 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              active ? 'text-emerald-700 font-semibold' : 'text-zinc-600 hover:text-zinc-900'
+                            className={`w-full py-2 px-2.5 rounded-lg text-left text-sm flex items-center transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-emerald-50 text-emerald-800 font-semibold'
+                                : 'text-zinc-700 font-medium hover:bg-zinc-50 hover:text-zinc-900'
                             }`}
                           >
                             <span className="truncate">{cat.name}</span>
-                            <span className="text-[11px] text-zinc-400 tabular-nums">{count}</span>
                           </button>
                         </li>
                       );
@@ -670,16 +745,16 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 </div>
 
                 {/* Location */}
-                <div className="pt-2.5 border-t border-zinc-100 space-y-1.5">
+                <div className="pt-3 border-t border-zinc-100 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="location-filter" className="text-xs font-bold text-zinc-900">
+                    <label htmlFor="location-filter" className="text-sm font-bold text-zinc-900">
                       Khu vực
                     </label>
                     {selectedLocation !== 'all' && (
                       <button
                         type="button"
                         onClick={() => onSelectLocation('all')}
-                        className="text-[11px] text-emerald-700 hover:underline cursor-pointer"
+                        className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
                       >
                         Tất cả
                       </button>
@@ -695,8 +770,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 </div>
 
                 {/* Price Range */}
-                <fieldset className="pt-2.5 border-t border-zinc-100 space-y-2">
-                  <legend className="text-xs font-bold text-zinc-900">Khoảng giá</legend>
+                <fieldset className="pt-3 border-t border-zinc-100 space-y-2.5">
+                  <legend className="text-sm font-bold text-zinc-900">Khoảng giá</legend>
                   <div className="flex flex-wrap gap-1.5">
                     {PRICE_PRESETS.map((preset) => {
                       const active = minPrice === preset.min && maxPrice === preset.max;
@@ -706,7 +781,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => selectPricePreset(preset.min, preset.max)}
-                          className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                             active
                               ? 'bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200'
                               : 'bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border border-transparent'
@@ -733,7 +808,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                         }
                       }}
                       placeholder="Từ ₫"
-                      className="w-full min-w-0 h-7 px-2 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600 tabular-nums"
+                      className="w-full min-w-0 h-8 px-2.5 rounded-lg border border-zinc-200 bg-white text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600 tabular-nums"
                     />
                     <span className="text-zinc-400 flex-shrink-0">-</span>
                     <input
@@ -751,22 +826,22 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                         }
                       }}
                       placeholder="Đến ₫"
-                      className="w-full min-w-0 h-7 px-2 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600 tabular-nums"
+                      className="w-full min-w-0 h-8 px-2.5 rounded-lg border border-zinc-200 bg-white text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600 tabular-nums"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={applyPriceInputs}
-                    className="w-full h-7 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="w-full h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors cursor-pointer"
                   >
                     Áp dụng
                   </button>
                 </fieldset>
 
                 {/* Condition */}
-                <fieldset className="pt-2.5 border-t border-zinc-100 space-y-1.5">
-                  <legend className="text-xs font-bold text-zinc-900">Tình trạng</legend>
-                  <div className="space-y-1">
+                <fieldset className="pt-3 border-t border-zinc-100 space-y-2">
+                  <legend className="text-sm font-bold text-zinc-900">Tình trạng</legend>
+                  <div className="space-y-1.5">
                     {[
                       { id: 'like_new', label: 'Còn như mới (95–99%)' },
                       { id: 'good', label: 'Đang dùng tốt' },
@@ -775,7 +850,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                       return (
                         <label
                           key={cond.id}
-                          className="flex items-center gap-2 text-xs text-zinc-700 hover:text-zinc-900 cursor-pointer select-none"
+                          className="flex items-center gap-2.5 text-sm text-zinc-700 hover:text-zinc-900 cursor-pointer select-none"
                         >
                           <input
                             type="checkbox"
@@ -787,7 +862,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                                 onSetConditions((prev) => prev.filter((c) => c !== cond.id));
                               }
                             }}
-                            className="w-3.5 h-3.5 rounded border-zinc-300 accent-emerald-700"
+                            className="w-4 h-4 rounded border-zinc-300 accent-emerald-700"
                           />
                           <span>{cond.label}</span>
                         </label>
@@ -796,11 +871,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   </div>
                 </fieldset>
 
-                <div className="pt-2.5 border-t border-zinc-100">
+                <div className="pt-3 border-t border-zinc-100">
                   <button
                     type="button"
                     onClick={onResetFilters}
-                    className="w-full h-8 px-3 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold transition-colors cursor-pointer"
+                    className="w-full h-9 px-3 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-sm font-semibold transition-colors cursor-pointer"
                   >
                     Đặt lại bộ lọc
                   </button>
