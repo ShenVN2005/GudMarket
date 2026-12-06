@@ -12,6 +12,8 @@ import { AdminDashboardView } from './pages/AdminDashboardView';
 import { AuthPage } from './pages/AuthPage';
 import { ProductDetailView } from './pages/ProductDetailView';
 import { CheckoutView } from './pages/CheckoutView';
+import { FavoritesView } from './pages/FavoritesView';
+import { MyReviewsView } from './pages/MyReviewsView';
 import { useFeedback } from './components/ui/feedback-context';
 import { SiteFooter } from './components/SiteFooter';
 import { apiClient, setAuthToken, setRefreshToken, getAuthToken } from './api/client';
@@ -43,6 +45,7 @@ export function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequest[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
   const [disputeModalOrder, setDisputeModalOrder] = useState<Order | null>(null);
 
   const [searchTerm, setSearchTerm] = useState(() => parseLocation().filters.searchTerm);
@@ -139,11 +142,12 @@ export function App() {
       return;
     }
     try {
-      const [me, userOrders, wds, mine] = await Promise.all([
+      const [me, userOrders, wds, mine, favIds] = await Promise.all([
         apiClient.getMe({ pageSize: 60 }),
         apiClient.getOrders({ pageSize: 60 }),
         apiClient.getWithdrawals(),
         apiClient.getMyProducts({ pageSize: 60 }),
+        apiClient.getFavoriteIds().catch(() => [] as string[]),
       ]);
 
       if (me?.user) {
@@ -165,6 +169,7 @@ export function App() {
       if (userOrders?.items) setOrders(userOrders.items);
       if (wds) setWithdrawRequests(wds);
       if (mine?.items) setMyListings(mine.items);
+      if (Array.isArray(favIds)) setFavoriteIds(new Set(favIds));
     } catch {
       setAuthToken(null);
       setRefreshToken(null);
@@ -428,7 +433,40 @@ export function App() {
     setOrders([]);
     setWalletTransactions([]);
     setWithdrawRequests([]);
+    setFavoriteIds(new Set());
     navigateView('CATALOG');
+  };
+
+  const handleToggleFavorite = async (product: Product) => {
+    if (!currentUserRef.current) {
+      feedback.info('Vui lòng đăng nhập để lưu sản phẩm yêu thích.');
+      navigateTo(`/dang-nhap?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return;
+    }
+
+    const wasFavorited = favoriteIds.has(product.id);
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (wasFavorited) next.delete(product.id);
+      else next.add(product.id);
+      return next;
+    });
+
+    try {
+      if (wasFavorited) {
+        await apiClient.removeFavorite(product.id);
+      } else {
+        await apiClient.addFavorite(product.id);
+      }
+    } catch (err) {
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        if (wasFavorited) next.add(product.id);
+        else next.delete(product.id);
+        return next;
+      });
+      feedback.error((err as Error).message || 'Không thể cập nhật danh sách yêu thích.');
+    }
   };
 
   const hasActiveFilterCriteria =
@@ -554,6 +592,8 @@ export function App() {
             productId={activeProductId}
             initialProduct={products.find((p) => p.id === activeProductId) || null}
             currentUser={currentUser}
+            isFavorited={favoriteIds.has(activeProductId)}
+            onToggleFavorite={handleToggleFavorite}
             onBack={() => navigateView('CATALOG')}
             onSelectCategory={(cat) => {
               setIsFilterPage(true);
@@ -610,7 +650,17 @@ export function App() {
             onDisputeReturn={handleDisputeReturn}
             onMarkDelivered={handleMarkDelivered}
             onSyncPayment={handleSyncOrderPayment}
+            onOpenReviews={() => navigateView('MY_REVIEWS')}
           />
+        ) : currentView === 'FAVORITES' && currentUser ? (
+          <FavoritesView
+            favoriteIds={favoriteIds}
+            onToggleFavorite={handleToggleFavorite}
+            onSelectProduct={(p) => navigateTo(buildProductPath(p))}
+            onBackToMarketplace={() => navigateView('CATALOG')}
+          />
+        ) : currentView === 'MY_REVIEWS' && currentUser ? (
+          <MyReviewsView onBackToMarketplace={() => navigateView('CATALOG')} />
         ) : currentView === 'WALLET' && currentUser ? (
           <WalletView
             user={currentUser}
@@ -668,6 +718,8 @@ export function App() {
             onSortChange={setSortBy}
             onResetFilters={resetFilters}
             onGoHome={goHome}
+            favoriteIds={favoriteIds}
+            onToggleFavorite={handleToggleFavorite}
             onOpenSell={() => (currentUser ? setIsCreateListingOpen(true) : navigateView('LOGIN'))}
             onEnterFilterBrowse={() => {
               setIsFilterPage(true);

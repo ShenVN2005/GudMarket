@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
-import type { Product, User } from '../api/types';
+import { ChevronLeft, ChevronRight, Play, Heart, Star } from 'lucide-react';
+import type { Product, User, SellerReviewsResponse } from '../api/types';
 import { formatCurrency, PRODUCT_STATUS_LABELS } from '../api/types';
 import { apiClient } from '../api/client';
 import { isVideoUrl } from '../utils/media';
@@ -17,6 +17,8 @@ interface ProductDetailViewProps {
   productId: string;
   initialProduct?: Product | null;
   currentUser: User | null;
+  isFavorited?: boolean;
+  onToggleFavorite?: (product: Product) => void;
   onBack: () => void;
   onSelectCategory: (category: string) => void;
   onBuyProduct: (product: Product) => void;
@@ -27,6 +29,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   productId,
   initialProduct,
   currentUser,
+  isFavorited = false,
+  onToggleFavorite,
   onBack,
   onSelectCategory,
   onBuyProduct,
@@ -36,6 +40,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [notFound, setNotFound] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [sellerReviews, setSellerReviews] = useState<SellerReviewsResponse | null>(null);
 
   const product = initialProduct || fetchedProduct;
 
@@ -56,6 +61,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       isMounted = false;
     };
   }, [initialProduct, productId]);
+
+  useEffect(() => {
+    const sellerId = product?.sellerId;
+    if (!sellerId) return;
+    let isMounted = true;
+
+    apiClient
+      .getSellerReviews(sellerId, 1, 5)
+      .then((res) => {
+        if (isMounted) setSellerReviews(res);
+      })
+      .catch(() => {
+        if (isMounted) setSellerReviews(null);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [product?.sellerId]);
 
   const handleCopyLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -263,6 +287,64 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               {product.description}
             </p>
           </section>
+
+          {/* Seller Reviews Section */}
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-zinc-900">Đánh giá về người bán</h2>
+              {sellerReviews && sellerReviews.reviewCount > 0 && (
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                  <span className="tabular-nums">{sellerReviews.averageRating.toFixed(1)}</span>
+                  <span className="text-zinc-500 font-normal">({sellerReviews.reviewCount} đánh giá)</span>
+                </div>
+              )}
+            </div>
+
+            {!sellerReviews || sellerReviews.items.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-2">
+                Người bán này chưa có đánh giá nào từ người mua trước.
+              </p>
+            ) : (
+              <div className="divide-y divide-zinc-100">
+                {sellerReviews.items.map((rev) => (
+                  <div key={rev.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-900 truncate">
+                          {rev.reviewerName}
+                        </span>
+                        <div className="flex items-center gap-0.5" aria-label={`${rev.rating} sao`}>
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-3 h-3 ${
+                                star <= rev.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-zinc-200 fill-zinc-200'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-zinc-400 tabular-nums flex-shrink-0">
+                        {new Date(rev.createdAt).toLocaleDateString('vi-VN')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-500 truncate">
+                      Sản phẩm: {rev.productTitle}
+                    </p>
+                    {rev.comment && (
+                      <p className="text-xs text-zinc-700 leading-relaxed whitespace-pre-line">
+                        {rev.comment}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Right Column (~40%, Sticky): Title, Price, Seller, Escrow Badge, Buy CTA */}
@@ -277,16 +359,33 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   {statusInfo.label}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="h-7 px-2.5 rounded-md border border-zinc-200/80 bg-zinc-50 hover:bg-zinc-100 text-[11px] font-medium text-zinc-700 inline-flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
-                </svg>
-                <span>{copied ? 'Đã sao chép' : 'Sao chép liên kết'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(product)}
+                    aria-pressed={isFavorited}
+                    className={`h-7 px-2.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      isFavorited
+                        ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                        : 'border-zinc-200/80 bg-zinc-50 hover:bg-zinc-100 text-zinc-700'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${isFavorited ? 'fill-current' : ''}`} aria-hidden="true" />
+                    <span>{isFavorited ? 'Đã yêu thích' : 'Yêu thích'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="h-7 px-2.5 rounded-md border border-zinc-200/80 bg-zinc-50 hover:bg-zinc-100 text-[11px] font-medium text-zinc-700 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <svg width="12" height="12" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
+                  </svg>
+                  <span>{copied ? 'Đã sao chép' : 'Sao chép liên kết'}</span>
+                </button>
+              </div>
             </div>
 
             <h1 className="text-lg sm:text-xl font-bold text-zinc-900 leading-snug tracking-tight">
@@ -308,7 +407,21 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 {sellerInitial}
               </span>
               <div className="space-y-0.5 min-w-0 flex-1">
-                <p className="font-semibold text-zinc-900 truncate">{sellerName}</p>
+                <div className="flex items-center gap-2">
+                  <p className="font-semibold text-zinc-900 truncate">{sellerName}</p>
+                  {sellerReviews && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-600 flex-shrink-0">
+                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {sellerReviews.reviewCount > 0 ? (
+                        <span className="tabular-nums font-medium text-zinc-800">
+                          {sellerReviews.averageRating.toFixed(1)} ({sellerReviews.reviewCount})
+                        </span>
+                      ) : (
+                        <span>Chưa có đánh giá</span>
+                      )}
+                    </span>
+                  )}
+                </div>
                 <p className="text-zinc-500 truncate">
                   {product.sellerLocation || 'Toàn quốc'} · Đăng {postedDate}
                 </p>

@@ -20,6 +20,7 @@ interface OrdersViewProps {
   onDisputeReturn?: (orderId: string) => void;
   onMarkDelivered?: (orderId: string, evidenceUrls?: string[]) => void;
   onSyncPayment?: (orderId: string) => void;
+  onOpenReviews?: () => void;
 }
 
 type TabType = 'BUY' | 'SELL';
@@ -38,6 +39,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onDisputeReturn,
   onMarkDelivered,
   onSyncPayment,
+  onOpenReviews,
 }) => {
   const feedback = useFeedback();
   const [activeTab, setActiveTab] = useState<TabType>('BUY');
@@ -573,12 +575,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       )}
 
                       {order.status === 'COMPLETED' && (
-                        <span className="text-xs font-medium text-emerald-700 flex items-center gap-1.5">
-                          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                          </svg>
-                          <span>Giao dịch đã hoàn tất thành công</span>
-                        </span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="text-xs font-medium text-emerald-700 flex items-center gap-1.5">
+                            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                            </svg>
+                            <span>Giao dịch đã hoàn tất thành công</span>
+                          </span>
+                          {onOpenReviews && (
+                            <button
+                              type="button"
+                              onClick={onOpenReviews}
+                              className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                            >
+                              Đánh giá người bán
+                            </button>
+                          )}
+                        </div>
                       )}
                     </>
                   )}

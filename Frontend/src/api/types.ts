@@ -239,3 +239,51 @@ export const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat('vi-VN').format(amount) + ' đ';
 };
 
+export interface FavoriteProduct extends Product {
+  favoritedAt: string;
+}
+
+export interface PendingReviewOrder {
+  orderId: string;
+  orderCode: number;
+  productId: string;
+  productTitle: string;
+  productImageUrl?: string | null;
+  amount: number;
+  sellerId: string;
+  sellerName: string;
+  completedAt: string;
+}
+
+export interface SellerReview {
+  id: string;
+  orderId: string;
+  orderCode: number;
+  productId: string;
+  productTitle: string;
+  productImageUrl?: string | null;
+  sellerId: string;
+  sellerName: string;
+  reviewerId: string;
+  reviewerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface MyReviewsResponse {
+  pendingOrders: PendingReviewOrder[];
+  writtenReviews: SellerReview[];
+}
+
+export interface SellerReviewsResponse {
+  sellerId: string;
+  averageRating: number;
+  reviewCount: number;
+  items: SellerReview[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  hasMore: boolean;
+}
+

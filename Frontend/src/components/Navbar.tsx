@@ -238,6 +238,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onLogout={onLogout}
                   onOpenAccount={() => onNavigateView('WALLET')}
                   onOpenMyOrders={() => onNavigateView('ORDERS')}
+                  onOpenFavorites={() => onNavigateView('FAVORITES')}
+                  onOpenReviews={() => onNavigateView('MY_REVIEWS')}
                   onOpenMyListings={() => onNavigateView('MY_LISTINGS')}
                   onOpenAdmin={() => onNavigateView('ADMIN')}
                 />

@@ -32,6 +32,8 @@ interface MarketplaceViewProps {
   onGoHome: () => void;
   onOpenSell: () => void;
   onEnterFilterBrowse: () => void;
+  favoriteIds?: Set<string>;
+  onToggleFavorite?: (product: Product) => void;
 }
 
 const HOME_CATEGORY_TILES = [
@@ -96,6 +98,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   onGoHome,
   onOpenSell,
   onEnterFilterBrowse,
+  favoriteIds,
+  onToggleFavorite,
 }) => {
   const [heroSlide, setHeroSlide] = useState(0);
   const [homeCategory, setHomeCategory] = useState<string>('all');
@@ -342,7 +346,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     return (
       <div id="catalog-listing" className={gridClassName}>
         {itemsToRender.map((p) => (
-          <ProductCard key={p.id} product={p} onSelect={onSelectProduct} />
+          <ProductCard
+            key={p.id}
+            product={p}
+            onSelect={onSelectProduct}
+            isFavorited={favoriteIds?.has(p.id)}
+            onToggleFavorite={onToggleFavorite}
+          />
         ))}
       </div>
     );
@@ -544,7 +554,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               </div>
               <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {likeNewShowcase.map((p) => (
-                  <ProductCard key={p.id} product={p} onSelect={onSelectProduct} />
+                  <ProductCard
+            key={p.id}
+            product={p}
+            onSelect={onSelectProduct}
+            isFavorited={favoriteIds?.has(p.id)}
+            onToggleFavorite={onToggleFavorite}
+          />
                 ))}
               </div>
             </section>

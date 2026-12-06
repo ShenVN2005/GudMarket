@@ -5,6 +5,8 @@ export type ViewMode =
   | 'MY_LISTINGS'
   | 'ORDERS'
   | 'WALLET'
+  | 'FAVORITES'
+  | 'MY_REVIEWS'
   | 'ADMIN'
   | 'LOGIN'
   | 'REGISTER';
@@ -25,13 +27,15 @@ export const VIEW_TO_PATH: Record<ViewMode, string> = {
   CHECKOUT: '/',
   ORDERS: '/don-hang',
   WALLET: '/vi',
+  FAVORITES: '/yeu-thich',
+  MY_REVIEWS: '/nhan-xet',
   MY_LISTINGS: '/tin-cua-toi',
   ADMIN: '/quan-tri',
   LOGIN: '/dang-nhap',
   REGISTER: '/dang-ky',
 };
 
-export const PROTECTED_VIEWS: ViewMode[] = ['CHECKOUT', 'ORDERS', 'WALLET', 'MY_LISTINGS', 'ADMIN'];
+export const PROTECTED_VIEWS: ViewMode[] = ['CHECKOUT', 'ORDERS', 'WALLET', 'MY_LISTINGS', 'FAVORITES', 'MY_REVIEWS', 'ADMIN'];
 
 export const CATALOG_CATEGORIES = [
   { id: 'all', name: 'Tất cả' },
@@ -62,6 +66,8 @@ export function parseLocation(pathname = window.location.pathname, search = wind
 
   if (cleanPath === '/don-hang') view = 'ORDERS';
   else if (cleanPath === '/vi') view = 'WALLET';
+  else if (cleanPath === '/yeu-thich') view = 'FAVORITES';
+  else if (cleanPath === '/nhan-xet') view = 'MY_REVIEWS';
   else if (cleanPath === '/tin-cua-toi') view = 'MY_LISTINGS';
   else if (cleanPath === '/quan-tri') view = 'ADMIN';
   else if (cleanPath === '/dang-nhap') view = 'LOGIN';

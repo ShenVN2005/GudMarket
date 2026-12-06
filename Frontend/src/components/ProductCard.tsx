@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Play, Images } from 'lucide-react';
+import { ShieldCheck, Play, Images, Heart } from 'lucide-react';
 import type { Product } from '../api/types';
 import { formatCurrency } from '../api/types';
 import { getPrimaryMedia, hasVideoMedia } from '../utils/media';
@@ -7,9 +7,16 @@ import { getPrimaryMedia, hasVideoMedia } from '../utils/media';
 interface ProductCardProps {
   product: Product;
   onSelect: (product: Product) => void;
+  isFavorited?: boolean;
+  onToggleFavorite?: (product: Product) => void;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product: p,
+  onSelect,
+  isFavorited = false,
+  onToggleFavorite,
+}) => {
   const isAvailable = p.status === 'AVAILABLE';
   const isReserved = p.status === 'RESERVED';
   const isSold = p.status === 'SOLD';
@@ -54,8 +61,31 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product: p, onSelect }
         <span className="absolute top-2 left-2 text-[11px] font-medium px-2 py-0.5 rounded bg-black/60 text-white backdrop-blur-sm">
           {conditionText}
         </span>
+        {onToggleFavorite && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleFavorite(p);
+            }}
+            aria-label={isFavorited ? 'Bỏ khỏi danh sách yêu thích' : 'Thêm vào danh sách yêu thích'}
+            aria-pressed={isFavorited}
+            className={`absolute top-2 right-2 z-20 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md transition-all cursor-pointer shadow-xs ${
+              isFavorited
+                ? 'bg-rose-500 text-white hover:bg-rose-600'
+                : 'bg-white/85 text-zinc-700 hover:bg-white hover:text-rose-500'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isFavorited ? 'fill-current' : ''}`} aria-hidden="true" />
+          </button>
+        )}
         {!isAvailable && (
-          <span className="absolute top-2 right-2 backdrop-blur-md bg-white/90 text-zinc-900 border border-black/5 text-[11px] font-medium px-2 py-0.5 rounded-full">
+          <span
+            className={`absolute ${
+              onToggleFavorite ? 'bottom-2 left-2' : 'top-2 right-2'
+            } backdrop-blur-md bg-white/90 text-zinc-900 border border-black/5 text-[11px] font-medium px-2 py-0.5 rounded-full`}
+          >
             {isReserved ? 'Đang giao dịch' : 'Đã bán'}
           </span>
         )}

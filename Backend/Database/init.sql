@@ -193,3 +193,30 @@ VALUES
     ('e0000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000003', 'SEED_PAYIN_MINH', 'PAYOS_ESCROW_IN', 5000000, 0, 5000000, 0, 'Nạp tiền ban đầu vào ví Trần Minh')
 ON CONFLICT (id) DO NOTHING;
 
+-- 7. Product Favorites (Danh sách yêu thích sản phẩm)
+CREATE TABLE IF NOT EXISTS ProductFavorites (
+    user_id UUID NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES Products(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS idx_product_favorites_user_created
+    ON ProductFavorites (user_id, created_at DESC);
+
+-- 8. Seller Reviews (Nhận xét của người mua về người bán trên đơn hàng đã hoàn tất)
+CREATE TABLE IF NOT EXISTS SellerReviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL UNIQUE REFERENCES Orders(id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES Products(id) ON DELETE CASCADE,
+    reviewer_id UUID NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
+    seller_id UUID NOT NULL REFERENCES Users(id) ON DELETE CASCADE,
+    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_seller_review_not_self CHECK (reviewer_id <> seller_id)
+);
+CREATE INDEX IF NOT EXISTS idx_seller_reviews_seller_created
+    ON SellerReviews (seller_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_seller_reviews_reviewer_created
+    ON SellerReviews (reviewer_id, created_at DESC);
+

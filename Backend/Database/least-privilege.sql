@@ -18,7 +18,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     Orders,
     WithdrawRequests,
     WalletTransactions,
-    RefreshTokens
+    RefreshTokens,
+    ProductFavorites,
+    SellerReviews
 TO gudmarket_app;
 
 GRANT USAGE, SELECT ON SEQUENCE order_code_seq TO gudmarket_app;

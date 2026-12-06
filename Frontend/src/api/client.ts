@@ -7,6 +7,10 @@ import type {
   ProductStatus,
   FundReconciliation,
   PagedResult,
+  FavoriteProduct,
+  MyReviewsResponse,
+  SellerReview,
+  SellerReviewsResponse,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5039/api';
@@ -375,5 +379,42 @@ export const apiClient = {
     return request<{ message: string }>(`/admin/users/${id}`, {
       method: 'DELETE',
     });
+  },
+
+  // 7. Favorites (Danh sách yêu thích sản phẩm)
+  getFavoriteIds() {
+    return request<string[]>('/favorites/ids');
+  },
+
+  getFavorites(page = 1, pageSize = 24) {
+    return request<PagedResult<FavoriteProduct>>(`/favorites?page=${page}&pageSize=${pageSize}`);
+  },
+
+  addFavorite(productId: string) {
+    return request<{ productId: string; favorited: boolean }>(`/favorites/${productId}`, {
+      method: 'POST',
+    });
+  },
+
+  removeFavorite(productId: string) {
+    return request<{ productId: string; favorited: boolean }>(`/favorites/${productId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // 8. Seller Reviews (Nhận xét của tôi & Uy tín người bán)
+  getMyReviews() {
+    return request<MyReviewsResponse>('/reviews/mine');
+  },
+
+  createReview(payload: { orderId: string; rating: number; comment: string }) {
+    return request<SellerReview>('/reviews', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getSellerReviews(sellerId: string, page = 1, pageSize = 10) {
+    return request<SellerReviewsResponse>(`/sellers/${sellerId}/reviews?page=${page}&pageSize=${pageSize}`);
   },
 };
